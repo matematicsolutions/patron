@@ -875,7 +875,12 @@ pewne drzewo daja ZAKLADKI PDF, a wykrywanie z ukladu strony trafia tylko czesci
   z niezaleznym czytnikiem (pdfium).
 - Walidator struktury (`validateStructureTree`): granice stron, kolejnosc rodzenstwa,
   dziecko nie przed rodzicem; strona nieznana nic nie rozstrzyga. NIE egzekwowany w
-  ingescie - kolejnosc zakladek w PDF bywa dowolna; konsumentem bedzie narzedzie agenta.
+  ingescie - kolejnosc zakladek w PDF bywa dowolna; konsumentem jest narzedzie agenta
+  (pole `issues` w `get_document_outline`).
+- "Najpierw struktura, potem strony" (2026-11-28): narzedzie `get_document_outline` (spis z
+  zakresami stron, bez tekstu) + `get_document_text(start_page, end_page)`; budzet odpowiedzi
+  narzedzia (60 000 znakow: najpierw glebokosc, potem jawne przyciecie listy). Rdzen:
+  `backend/src/lib/chat/document-outline.ts`.
 
 **Czego Patron NIE bierze**:
 - Pakietu (`litellm` bez gornego pinu; sciezka bez LLM importuje integracje SDK).
@@ -883,5 +888,5 @@ pewne drzewo daja ZAKLADKI PDF, a wykrywanie z ukladu strony trafia tylko czesci
   przechodzi - u nas zasada odwrotna (bez dowodu w tekscie nie wchodzi).
 - Cytatu wymuszanego tylko promptem (u nas grounding, ADR-0005/0146).
 
-**Wdrozenie**: zakladki z hierarchia i stronami + walidator (2026-11-28). Clean-room: idea,
-zero kodu.
+**Wdrozenie**: zakladki z hierarchia i stronami + walidator, narzedzie agenta "spis tresci ->
+strony" (2026-11-28). Clean-room: idea, zero kodu.

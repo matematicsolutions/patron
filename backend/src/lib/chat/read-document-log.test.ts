@@ -19,7 +19,12 @@ vi.mock("../storage", () => ({
     storageKey: vi.fn(),
     uploadFile: vi.fn(),
 }));
-vi.mock("./pdf", () => ({ extractPdfText: vi.fn(async () => TEKST) }));
+// readDocumentContent bierze tekst PDF z extractPdfDocument (tekst + zakladki z
+// jednego odczytu, dla get_document_outline); extractPdfText zostaje dla innych.
+vi.mock("./pdf", () => ({
+    extractPdfText: vi.fn(async () => TEKST),
+    extractPdfDocument: vi.fn(async () => ({ text: TEKST, pageCount: 1, outline: null })),
+}));
 
 import { getDocumentTextForGrounding } from "./tool-dispatch";
 import type { DocStore } from "./types";

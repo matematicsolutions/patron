@@ -7,15 +7,46 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 
 ## [Unreleased]
 
+### Dodane
+
+- **Narzedzie agenta `get_document_outline` i odczyt zakresu stron.** Dlugie PDF agent czytal
+  oknami znakow albo wyszukiwaniem tekstu, bez mapy dokumentu. Teraz moze najpierw pobrac spis
+  tresci z zakladek PDF (sekcje z `node_id`, poziomem i zakresem stron, bez tekstu; wynik
+  `validateStructureTree` jako `issues`), a potem przeczytac tylko strony wybranej sekcji przez
+  `get_document_text(start_page, end_page)` - tekst zachowuje znaczniki `[Page N]` do cytowania.
+  Spis jest liczony z TYCH SAMYCH bajtow i tego samego odczytu co tekst (biezaca wersja, straznik
+  input-security), nie z `documents.structure_tree`; odpowiedz miesci sie w 60 000 znakow -
+  najpierw maleje glebokosc, potem lista jest JAWNIE przycinana (`truncated`). PDF bez zakladek,
+  dokument nie-PDF albo do 5 stron: `available: false` z odeslaniem do `find_in_document`.
+  Czysty rdzen w `backend/src/lib/chat/document-outline.ts`; drzewo wydzielone do
+  `backend/src/lib/structure-tree.ts` (re-eksport w `documentIngest.ts`). Wzorzec
+  "najpierw struktura, potem strony" z VectifyAI/PageIndex (MIT) - idea, nie kod. Zastrzezenie z
+  pomiaru: zakladki bywaja plaskie (tekst jednolity KC: 303 pozycje na poziomie 1, kazda linia
+  naglowka osobno), wiec spis jest mapa stron, nie zawsze drzewem rozdzialow.
+
 ### Naprawione
 
+- **Agent nie czytal ZADNEGO PDF-a w czacie.** pdf.js przekazuje `data` do workera i odlacza jego
+  ArrayBuffer; `readDocumentContent` po ekstrakcji robil `new Uint8Array(raw)` dla straznika
+  input-security, to rzucalo `TypeError`, a `catch` zwracal "Document could not be read." - dla
+  `read_document`, `get_document_text` i `find_in_document`. Ten sam wzor w
+  `backend/src/routes/documents.ts` (nowa wersja dokumentu PDF). Zmierzone 2026-11-28 na
+  publicznym tekscie jednolitym KC: przed poprawka 0 znakow tresci, po - 510 448. Testy tego nie
+  widzialy, bo mockuja pdf.js. Naprawa u zrodla: `extractPdfDocument` podaje pdf.js kopie
+  bufora; test regresji na prawdziwym pdf.js w `backend/src/lib/documentIngest.outline.test.ts`.
+  Ingest nie byl dotkniety (konwersja dostaje wlasna kopie).
+- **`get_document_text` nie bierze juz tresci dokumentu za komunikat bledu.** Porazke odczytu
+  rozpoznawal po prefiksie tekstu (`Dokument "`), wiec dokument zaczynajacy sie od tych slow szedl
+  do modelu w calosci, z pominieciem okna `max_chars`. Teraz `readDocumentContent` daje jawna
+  flage sukcesu (`okOut`). Zakres stron liczy sie z granic stron podanych przez ekstrakcje
+  (`pageOffsets`), nie z parsowania znacznikow `[Page N]`, ktore tekst strony mogl udawac.
 - **Drzewo struktury PDF z zakladek ma hierarchie i strony.** `buildStructureTree` splaszczal
   zakladki do jednego poziomu, wyrzucal podrozdzialy i nie podawal stron, choc pdf.js zna cel
   kazdej zakladki. Teraz `extractPdfDocument` rozwiazuje cele (`getDestination` /
   `getPageIndex`), a drzewo niesie `level`, `children` i `page_number`; strona nierozwiazana albo
   spoza dokumentu = `null`, nigdy zla liczba, a przekroczenie limitu zakladek daje widoczny
   wezel-znacznik. Nowa czysta funkcja `validateStructureTree` (granice, kolejnosc, dziecko przed
-  rodzicem) - jeszcze bez konsumenta. Pomiar na publicznym tekscie jednolitym Kodeksu cywilnego:
+  rodzicem) - konsumentem jest `get_document_outline` (pole `issues`). Pomiar na publicznym tekscie jednolitym Kodeksu cywilnego:
   2574 zakladki w 4 poziomach, 2574/2574 stron zgodnych z czytnikiem pdfium. Test:
   `backend/src/lib/documentIngest.outline.test.ts` (prawdziwy pdf.js na PDF skladanym w tescie).
 

@@ -106,6 +106,18 @@ describe("zakladki PDF przez prawdziwy pdf.js", () => {
   }, 30_000);
 });
 
+describe("extractPdfDocument nie niszczy bufora wolajacego", () => {
+  it("po ekstrakcji bufor jest caly i da sie go dalej czytac (straznik input-security)", async () => {
+    const buf = pdfZZakladkami();
+    const raw = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+    const przed = raw.byteLength;
+    const pdf = await extractPdfDocument(raw);
+    expect(pdf.pageCount).toBe(7);
+    expect(raw.byteLength).toBe(przed);
+    expect(() => new Uint8Array(raw)).not.toThrow();
+  }, 30_000);
+});
+
 describe("resolveOutline - galezie celu i limity (atrapa zrodla)", () => {
   // Referencja strony jak w pdf.js: obiekt {num, gen}; strona = num - 100.
   const ref = (strona: number) => ({ num: 100 + strona, gen: 0 });

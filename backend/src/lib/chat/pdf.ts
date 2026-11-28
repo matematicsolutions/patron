@@ -50,6 +50,11 @@ export interface PdfExtraction {
     pageCount: number | null;
     /** Zakladki dokumentu; null gdy brak albo dokument sie nie otworzyl. */
     outline: PdfOutlineItem[] | null;
+    /**
+     * Offset (UTF-16) poczatku kazdej strony w `text` - pozycja jej znacznika
+     * `[Page N]`; indeks 0 = strona 1. Brak, gdy dokumentu nie udalo sie otworzyc.
+     */
+    pageOffsets?: number[];
 }
 
 interface PdfDocumentProxyLike {
@@ -151,6 +156,13 @@ export async function resolveOutline(
  * Nigdy nie rzuca: przy bledzie zwraca `{ text: "", pageCount: null, outline: null }`,
  * czyli dokladnie to, co dawaly wczesniej trzy osobne funkcje, kazda ze swoim
  * `catch`.
+ *
+ * NIE niszczy bufora wolajacego. pdf.js przekazuje `data` do workera i ODLACZA
+ * jego ArrayBuffer (byteLength -> 0). Zmierzone 2026-11-28: `readDocumentContent`
+ * po ekstrakcji robil `new Uint8Array(raw)` dla straznika input-security, to
+ * rzucalo TypeError, a `catch` zwracal "Document could not be read." - agent nie
+ * czytal ZADNEGO PDF-a (read_document / get_document_text / find_in_document).
+ * Testy tego nie widzialy, bo mockuja pdf.js. Dlatego pdf.js dostaje KOPIE.
  */
 export async function extractPdfDocument(
     buf: ArrayBuffer,
@@ -166,7 +178,7 @@ export async function extractPdfDocument(
                 };
             }
         ).getDocument({
-            data: new Uint8Array(buf),
+            data: new Uint8Array(buf.slice(0)), // kopia: pdf.js odlacza przekazany bufor
             standardFontDataUrl: STANDARD_FONT_DATA_URL,
         }).promise;
 
@@ -189,7 +201,16 @@ export async function extractPdfDocument(
             outline = null;
         }
 
-        return { text: parts.join("\n\n"), pageCount: pdf.numPages, outline };
+        // Granice stron znamy tu NA PEWNO (sami sklejamy tekst) - parsowanie
+        // znacznikow [Page N] z gotowego tekstu daloby sie zmylic tekstem strony.
+        const pageOffsets: number[] = [];
+        let pozycja = 0;
+        for (const p of parts) {
+            pageOffsets.push(pozycja);
+            pozycja += p.length + 2; // "\n\n" z join
+        }
+
+        return { text: parts.join("\n\n"), pageCount: pdf.numPages, outline, pageOffsets };
     } catch {
         return { text: "", pageCount: null, outline: null };
     }

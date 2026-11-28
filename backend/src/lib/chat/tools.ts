@@ -224,7 +224,7 @@ export const TOOLS = [
         function: {
             name: "get_document_text",
             description:
-                "Read a document in bounded windows instead of all at once. Like read_document but returns at most max_chars characters starting at char_offset, plus next_offset and truncated so you can page through long files (umowy, akta na setki stron) without flooding the context. To continue, call again with char_offset set to the previous response's next_offset until next_offset is null. Prefer this over read_document for large documents; use find_in_document for targeted lookups.",
+                "Read a document in bounded windows instead of all at once. Like read_document but returns at most max_chars characters starting at char_offset, plus next_offset and truncated so you can page through long files (umowy, akta na setki stron) without flooding the context. To continue, call again with char_offset set to the previous response's next_offset until next_offset is null. For PDFs you can instead read a page range with start_page/end_page (e.g. the pages of a section found with get_document_outline); char_offset/next_offset then count within that page range. Prefer this over read_document for large documents; use find_in_document for targeted lookups.",
             parameters: {
                 type: "object",
                 properties: {
@@ -242,6 +242,45 @@ export const TOOLS = [
                         type: "integer",
                         description:
                             "Maximum characters to return (default 50000, hard cap 200000).",
+                    },
+                    start_page: {
+                        type: "integer",
+                        description:
+                            "PDF only: first page to read (1-based). The text keeps its [Page N] markers for page citations.",
+                    },
+                    end_page: {
+                        type: "integer",
+                        description:
+                            "PDF only: last page to read, inclusive (default: start_page). Past the last page it is clamped and end_page_clamped is true.",
+                    },
+                },
+                required: ["doc_id"],
+            },
+        },
+    },
+    {
+        type: "function",
+        function: {
+            name: "get_document_outline",
+            description:
+                "Get the table of contents of a long PDF from its own bookmarks: sections with node_id, title, level and page range (start_page, end_page inclusive), without the text. Call this FIRST for long PDFs (akta, umowy, sprawozdania), pick the relevant sections, then read only their pages with get_document_text(doc_id, start_page, end_page). If available is false (no bookmarks, not a PDF, or 5 pages or fewer), use find_in_document or get_document_text instead. If issues is non-empty, the bookmarks are inconsistent and page ranges may be unreliable.",
+            parameters: {
+                type: "object",
+                properties: {
+                    doc_id: {
+                        type: "string",
+                        description:
+                            "The document ID (e.g. 'doc-0', 'doc-1').",
+                    },
+                    max_depth: {
+                        type: "integer",
+                        description:
+                            "How many outline levels to return (default 2, max 8). Deeper sections report children_total; expand them with node_id.",
+                    },
+                    node_id: {
+                        type: "string",
+                        description:
+                            "Return only this section and its subsections (node_id from a previous outline response).",
                     },
                 },
                 required: ["doc_id"],

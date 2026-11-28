@@ -30,7 +30,8 @@ import { t } from "@/i18n";
 function toolCallLabel(name: string): string {
     if (name === "generate_docx") return t("chat.toolCreatingDocument");
     if (name === "edit_document") return t("chat.toolEditingDocument");
-    if (name === "read_document") return t("chat.toolReadingDocument");
+    if (name === "read_document" || name === "get_document_outline")
+        return t("chat.toolReadingDocument");
     if (name === "fetch_documents") return t("chat.toolReadingDocuments");
     if (name === "find_in_document") return t("chat.toolSearchingDocument");
     if (name === "replicate_document") return t("chat.toolReplicatingDocument");
