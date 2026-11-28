@@ -856,3 +856,32 @@ przypina dokladna liczbe fixture (234 + 15).
 
 **Wdrozenie**: bramka zera testow w CI (2026-10-06), prefiltrowanie zakresu sprawy w
 retrievalu (2026-10-08). Clean-room: idea, zero kodu.
+
+## VectifyAI/PageIndex (MIT)
+
+Silnik "drzewo sekcji zamiast wektorow": dokument dostaje spis tresci z zakresami stron,
+agent najpierw czyta spis, potem tylko potrzebne strony. Oceniony 2026-11-28 (commit
+`ec2efffe`) w dwoch przebiegach plus pilot na publicznych polskich PDF; pilot pokazal, ze
+pewne drzewo daja ZAKLADKI PDF, a wykrywanie z ukladu strony trafia tylko czesciowo.
+
+**Co Patron bierze (wzor)**:
+- Zakladki PDF czytane z poziomem i numerem strony, walidowane wobec liczby stron
+  (2026-11-28): `resolveOutline` w `backend/src/lib/chat/pdf.ts` rozwiazuje cel kazdej
+  zakladki przez pdf.js (`getDestination` / `getPageIndex`), `buildStructureTree` w
+  `backend/src/lib/documentIngest.ts` buduje drzewo z hierarchia i stronami; strona
+  nierozwiazana albo spoza dokumentu = `null`, nigdy zla liczba; przekroczenie limitu =
+  widoczny wezel-znacznik. Wczesniej zakladki byly splaszczane (poziom 1, bez stron).
+  Pomiar na publicznym tekscie jednolitym KC: 2574/2574 stron, poziomow i tytulow zgodnych
+  z niezaleznym czytnikiem (pdfium).
+- Walidator struktury (`validateStructureTree`): granice stron, kolejnosc rodzenstwa,
+  dziecko nie przed rodzicem; strona nieznana nic nie rozstrzyga. NIE egzekwowany w
+  ingescie - kolejnosc zakladek w PDF bywa dowolna; konsumentem bedzie narzedzie agenta.
+
+**Czego Patron NIE bierze**:
+- Pakietu (`litellm` bez gornego pinu; sciezka bez LLM importuje integracje SDK).
+- Bramki podsekcji proponowanych przez LLM: naglowek nieznaleziony na stronie u nich
+  przechodzi - u nas zasada odwrotna (bez dowodu w tekscie nie wchodzi).
+- Cytatu wymuszanego tylko promptem (u nas grounding, ADR-0005/0146).
+
+**Wdrozenie**: zakladki z hierarchia i stronami + walidator (2026-11-28). Clean-room: idea,
+zero kodu.

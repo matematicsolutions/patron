@@ -7,6 +7,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 
 ## [Unreleased]
 
+### Naprawione
+
+- **Drzewo struktury PDF z zakladek ma hierarchie i strony.** `buildStructureTree` splaszczal
+  zakladki do jednego poziomu, wyrzucal podrozdzialy i nie podawal stron, choc pdf.js zna cel
+  kazdej zakladki. Teraz `extractPdfDocument` rozwiazuje cele (`getDestination` /
+  `getPageIndex`), a drzewo niesie `level`, `children` i `page_number`; strona nierozwiazana albo
+  spoza dokumentu = `null`, nigdy zla liczba, a przekroczenie limitu zakladek daje widoczny
+  wezel-znacznik. Nowa czysta funkcja `validateStructureTree` (granice, kolejnosc, dziecko przed
+  rodzicem) - jeszcze bez konsumenta. Pomiar na publicznym tekscie jednolitym Kodeksu cywilnego:
+  2574 zakladki w 4 poziomach, 2574/2574 stron zgodnych z czytnikiem pdfium. Test:
+  `backend/src/lib/documentIngest.outline.test.ts` (prawdziwy pdf.js na PDF skladanym w tescie).
+
 ## [1.4.0] - 2026-10-10
 
 ### Governance

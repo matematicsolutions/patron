@@ -12,9 +12,31 @@ const STANDARD_FONT_DATA_URL = (() => {
     }
 })();
 
-/** Pozycja zakladki (outline) PDF - tyle, ile potrzebuje drzewo struktury. */
+/**
+ * Pozycja zakladki (outline) PDF z rozwiazanym celem - tyle, ile potrzebuje
+ * drzewo struktury. `page` jest 1-indeksowana; `null` albo brak = celu nie da
+ * sie ustalic (zakladka bez celu, cel nazwany, ktorego nie ma, odsylacz URL).
+ */
 export interface PdfOutlineItem {
     title?: string;
+    page?: number | null;
+    items?: PdfOutlineItem[];
+}
+
+/**
+ * Gorne granice rozwiazywania zakladek. Tekst jednolity Kodeksu cywilnego ma
+ * 2574 zakladki w 4 poziomach (pomiar 2026-11-28) - limit jest z zapasem, a
+ * jego przekroczenie NIE jest cisze: drzewo dostaje widoczny wezel-znacznik.
+ */
+export const OUTLINE_MAX_ITEMS = 10_000;
+export const OUTLINE_MAX_DEPTH = 8;
+export const OUTLINE_TRUNCATED_TITLE = "[zakladki uciete - dokument ma ich wiecej]";
+
+/** Surowa zakladka tak, jak oddaje ja pdf.js (`getOutline`). */
+export interface PdfjsOutlineRaw {
+    title?: string;
+    dest?: string | unknown[] | null;
+    items?: PdfjsOutlineRaw[];
 }
 
 /**
@@ -35,7 +57,87 @@ interface PdfDocumentProxyLike {
     getPage: (n: number) => Promise<{
         getTextContent: () => Promise<{ items: { str?: string }[] }>;
     }>;
-    getOutline: () => Promise<PdfOutlineItem[] | null>;
+    getOutline: () => Promise<PdfjsOutlineRaw[] | null>;
+    getDestination?: (id: string) => Promise<unknown[] | null>;
+    getPageIndex?: (ref: unknown) => Promise<number>;
+}
+
+/**
+ * Zamienia surowe zakladki pdf.js na `{title, page, items}`.
+ *
+ * Cel zakladki to tablica `[strona, tryb, ...]` albo NAZWA celu (wtedy
+ * `getDestination`). Strona w tablicy to referencja obiektu (`getPageIndex`)
+ * albo - w niektorych generatorach - wprost 0-indeksowany numer. Wszystko, czego
+ * nie da sie rozwiazac, daje `page: null`: nieznana strona jest uczciwa, zla
+ * strona klamie. Nigdy nie rzuca; blad jednej zakladki nie zabiera pozostalych.
+ */
+/** Tyle z `PDFDocumentProxy`, ile potrzeba do rozwiazania celow zakladek. */
+export type OutlineSource = Pick<
+    PdfDocumentProxyLike,
+    "numPages" | "getDestination" | "getPageIndex"
+>;
+
+export async function resolveOutline(
+    pdf: OutlineSource,
+    raw: PdfjsOutlineRaw[],
+    limity: { maxItems: number; maxDepth: number } = {
+        maxItems: OUTLINE_MAX_ITEMS,
+        maxDepth: OUTLINE_MAX_DEPTH,
+    },
+): Promise<PdfOutlineItem[]> {
+    const cache = new Map<string, number | null>();
+    let licznik = 0;
+    let uciete = false;
+
+    const strona = async (dest: PdfjsOutlineRaw["dest"]): Promise<number | null> => {
+        try {
+            let tablica: unknown[] | null = null;
+            if (typeof dest === "string") {
+                tablica = pdf.getDestination ? await pdf.getDestination(dest) : null;
+            } else if (Array.isArray(dest)) {
+                tablica = dest;
+            }
+            const cel = tablica?.[0];
+            if (typeof cel === "number") {
+                return Number.isInteger(cel) && cel >= 0 && cel < pdf.numPages ? cel + 1 : null;
+            }
+            if (!cel || typeof cel !== "object" || !pdf.getPageIndex) return null;
+            const ref = cel as { num?: unknown; gen?: unknown };
+            const klucz = `${String(ref.num)}R${String(ref.gen)}`;
+            if (!cache.has(klucz)) {
+                const idx = await pdf.getPageIndex(cel);
+                cache.set(klucz, Number.isInteger(idx) ? idx + 1 : null);
+            }
+            return cache.get(klucz) ?? null;
+        } catch {
+            return null;
+        }
+    };
+
+    const poziom = async (
+        pozycje: PdfjsOutlineRaw[],
+        glebokosc: number,
+    ): Promise<PdfOutlineItem[]> => {
+        const wynik: PdfOutlineItem[] = [];
+        for (const p of pozycje) {
+            if (licznik >= limity.maxItems) {
+                uciete = true;
+                break;
+            }
+            licznik++;
+            let dzieci: PdfOutlineItem[] = [];
+            if (p.items?.length) {
+                if (glebokosc < limity.maxDepth) dzieci = await poziom(p.items, glebokosc + 1);
+                else uciete = true;
+            }
+            wynik.push({ title: p.title, page: await strona(p.dest), items: dzieci });
+        }
+        return wynik;
+    };
+
+    const drzewo = await poziom(raw, 1);
+    if (uciete) drzewo.push({ title: OUTLINE_TRUNCATED_TITLE, page: null, items: [] });
+    return drzewo;
 }
 
 /**
@@ -81,7 +183,8 @@ export async function extractPdfDocument(
         // ich brak nie moze zabrac tekstu, ktory juz mamy.
         let outline: PdfOutlineItem[] | null = null;
         try {
-            outline = (await pdf.getOutline()) ?? null;
+            const raw = await pdf.getOutline();
+            outline = raw?.length ? await resolveOutline(pdf, raw) : null;
         } catch {
             outline = null;
         }
