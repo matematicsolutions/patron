@@ -50,6 +50,21 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
   kontrola, ze strona nie wyszla pusta) i `ocrPdfScan.tesseract.test.ts` (zywy Tesseract,
   pomijany z komunikatem, gdy silnika nie ma).
 
+- **Zawieszony silnik OCR nie trzyma juz wgrywania bez konca.** Skan idzie do OCR w trakcie
+  zadania wgrywania (ADR-0019: skan bezpieczenstwa na tekscie przed utrwaleniem bajtow), a
+  wywolanie silnika nie mialo limitu czasu - silnik, ktory sie nie konczy, zostawial mecenasa z
+  wiecznym wgrywaniem bez komunikatu. Teraz kazde wywolanie ma limit (`PATRON_OCR_TIMEOUT_MS`,
+  domyslnie 180 s - gesta strona A4 to ~10 s); po nim proces silnika jest zabijany, a strona
+  dostaje te sama flage co strona nierozpoznana. Test czerwony przed poprawka:
+  `backend/src/lib/convert/ocrRunner.timeout.test.ts` (atrapa silnika, ktora nigdy sie nie konczy;
+  sprawdza tez, ze proces zniknal).
+- **Strony skanu rozpoznawane naraz.** Do `PATRON_OCR_CONCURRENCY` stron w OCR jednoczesnie
+  (domyslnie polowa watkow procesora, 1-3). Pomiar 2026-12-10 na syntetycznym, gesto zapisanym
+  skanie A4 (6 stron, Tesseract 5.4, 12 watkow): strona po stronie 10,4 s/str., 3 naraz 5,9 s/str.
+  Kolejnosc stron, flagi i `ocrPages` nie zaleza od tej liczby; kolejna strona jest renderowana
+  dopiero, gdy zwolni sie miejsce. Testy: `backend/src/lib/convert/toMarkdown.concurrency.test.ts`
+  (limit, kolejnosc przy rozjechanych czasach, flagi w kolejnosci stron; mutant bez limitu =
+  3 testy czerwone).
 - **Czat widzial skan PDF jako pusty dokument - i to jako UDANY odczyt.** Narzedzia czatu
   (`read_document`, `get_document_text`, `find_in_document`, grounding cytatu) czytaja PDF z
   bajtow pliku. Skan nie ma warstwy tekstu, wiec dostawaly same znaczniki
@@ -98,8 +113,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
   rodzicem) - konsumentem jest `get_document_outline` (pole `issues`). Pomiar na publicznym tekscie jednolitym Kodeksu cywilnego:
   2574 zakladki w 4 poziomach, 2574/2574 stron zgodnych z czytnikiem pdfium. Test:
   `backend/src/lib/documentIngest.outline.test.ts` (prawdziwy pdf.js na PDF skladanym w tescie).
-### Naprawione
-
+- **Prawdziwy cytat z dywizem na lamaniu linii nie dostaje juz czerwonego werdyktu.** Gdy
+  lacznik wypadl na koncu wiersza (wyraz zlozony, nazwisko dwuczlonowe, lacznik zawieszony),
+  sam odczyt "sklej" odrzucal cytat, ktory w zrodle jest. Dopasowanie dokladne probuje teraz po
+  kolei trzech odczytow (`join` / `keep` / `keep_space`) w `verifyOne` i `matchQuoteInSource`;
+  odczyt alternatywny liczy sie tylko przy trafieniu dokladnym i nie luzuje progu dopasowania
+  przyblizonego.
+- **Normalizacja cytatu zgodna z tablica prawdy (38/38, bylo 19/38).** `normalize()` znalo dwa
+  rodzaje kresek, wiec cytat prawdziwy, ale wziety ze zrodla z miekkim dywizem (justowany PDF),
+  dywizem nielamliwym w sygnaturze, znakiem zerowej szerokosci, minusem U+2212 albo zapisany w
+  NFD, dostawal ZMODYFIKOWANY zamiast ZWERYFIKOWANY. Teraz ta sama normalizacja co w skillach
+  weryfikacji cytatow (NFC, pelna rodzina kresek i cudzyslowow, znaki niewidzialne, wielokropek);
+  test konformancji czyta przypieta kopie wspolnej tablicy prawdy.
 - **Zle argumenty narzedzia nie znikaja po cichu.** Niepoprawny JSON albo argumenty niebedace
   obiektem nie zamieniaja sie juz w pusty obiekt: wywolanie dostaje wynik z bledem, narzedzie
   nie rusza, a reszta partii idzie dalej. Komunikat nie cytuje tresci argumentow.
