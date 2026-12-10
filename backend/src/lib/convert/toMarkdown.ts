@@ -58,6 +58,12 @@ export interface ConvertDeps {
         buf: ArrayBuffer,
         opts?: { pages?: ReadonlySet<number> },
     ) => AsyncIterable<PdfPageRaster>;
+    /**
+     * Ile stron skanu rozpoznawac naraz (procesy silnika OCR rownolegle).
+     * Brak = 1 (strona po stronie). Kolejnosc stron w wyniku nie zalezy od tej
+     * liczby. Produkcyjnie `ocrConcurrency()` z ocrRunner.ts.
+     */
+    ocrConcurrency?: number;
 }
 
 const IMAGE_EXT = new Set(["jpg", "jpeg", "png", "tiff", "tif", "bmp", "webp"]);
@@ -209,33 +215,57 @@ async function rozpoznajStrony(
     okPages: number[];
     firstError: string | null;
 }> {
+    type Strona = { page: number; text: string; err: string | null };
+    // Do `limit` stron w OCR naraz. Kolejna strona jest renderowana dopiero, gdy
+    // zwolni sie miejsce - obrazy 300 dpi nie zalegaja w pamieci. Obietnica strony
+    // nigdy nie odrzuca (blad staje sie polem `err`), wiec strona porzucona przez
+    // wyjatek rasteryzatora nie zostawia nieobsluzonego odrzucenia.
+    const limit = Math.max(1, Math.floor(deps.ocrConcurrency ?? 1));
+    const kolejnosc: Promise<Strona>[] = [];
+    const wTrakcie = new Set<Promise<Strona>>();
+    for await (const r of deps.rasterizePdf(buf, pages ? { pages } : undefined)) {
+        if (pages && !pages.has(r.page)) continue; // obrona: rasteryzator bez filtra
+        const page = r.page;
+        const strona: Promise<Strona> =
+            "error" in r
+                ? Promise.resolve({
+                      page,
+                      text: "",
+                      err: `nie udalo sie przygotowac obrazu strony (${r.error})`,
+                  })
+                : Promise.resolve(r.png)
+                      .then((png) => deps.ocr(png, "image", `strona-${page}.png`))
+                      .then(
+                          (t) => ({ page, text: t.trim(), err: null }),
+                          (e: unknown) => ({
+                              page,
+                              text: "",
+                              err: `OCR strony nieudany (${e instanceof Error ? e.message : String(e)})`,
+                          }),
+                      );
+        kolejnosc.push(strona);
+        wTrakcie.add(strona);
+        void strona.then(() => wTrakcie.delete(strona));
+        while (wTrakcie.size >= limit) await Promise.race(wTrakcie);
+    }
+
+    // Flagi, strony udane i pierwszy blad - w kolejnosci stron, nie zakonczenia.
     const wyniki: { page: number; text: string }[] = [];
     const flags: OcrFlag[] = [];
     const okPages: number[] = [];
     let firstError: string | null = null;
-    for await (const r of deps.rasterizePdf(buf, pages ? { pages } : undefined)) {
-        if (pages && !pages.has(r.page)) continue; // obrona: rasteryzator bez filtra
-        let text = "";
-        let err: string | null = null;
-        if ("error" in r) {
-            err = `nie udalo sie przygotowac obrazu strony (${r.error})`;
-        } else {
-            try {
-                text = (await deps.ocr(r.png, "image", `strona-${r.page}.png`)).trim();
-                okPages.push(r.page);
-            } catch (e) {
-                err = `OCR strony nieudany (${e instanceof Error ? e.message : String(e)})`;
-            }
-        }
-        if (err) {
-            firstError ??= `Strona ${r.page}: ${err}`;
+    for (const s of await Promise.all(kolejnosc)) {
+        if (s.err) {
+            firstError ??= `Strona ${s.page}: ${s.err}`;
             flags.push({
                 kind: "low-quality",
-                message: `Strona ${r.page} nie zostala rozpoznana - sprawdz oryginal.`,
-                detail: err.slice(0, 300),
+                message: `Strona ${s.page} nie zostala rozpoznana - sprawdz oryginal.`,
+                detail: s.err.slice(0, 300),
             });
+        } else {
+            okPages.push(s.page);
         }
-        wyniki.push({ page: r.page, text });
+        wyniki.push({ page: s.page, text: s.text });
     }
     return { wyniki, flags, okPages, firstError };
 }

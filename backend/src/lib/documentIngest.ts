@@ -36,7 +36,7 @@ import {
 } from "./input-security";
 import { createServerSupabase } from "./supabase";
 import { convertToMarkdown } from "./convert/toMarkdown";
-import { runOcr, isOcrConfigured } from "./convert/ocrRunner";
+import { runOcr, isOcrConfigured, ocrConcurrency } from "./convert/ocrRunner";
 import { rasterizePdfPages } from "./convert/pdfRaster";
 import { logErrorClass } from "./log-error-class";
 
@@ -331,6 +331,9 @@ export async function ingestDocument(
           ocr: runOcr,
           // Tesseract nie czyta PDF-ow: skan idzie do OCR jako obrazy stron.
           rasterizePdf: rasterizePdfPages,
+          // Kilka stron naraz - OCR leci w trakcie wgrywania, wiec czas skanu
+          // wielostronicowego jest czasem oczekiwania mecenasa.
+          ocrConcurrency: ocrConcurrency(),
         },
       );
       scanText = conv.markdown;
