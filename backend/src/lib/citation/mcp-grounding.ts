@@ -41,7 +41,12 @@
 // (annotations) i UI to osobne szwy.
 
 import type { McpCitation } from "../mcp/types";
-import { normalize, MODIFIED_RATIO_THRESHOLD, type GroundingStatus } from "./grounding";
+import {
+    normalize,
+    exactOffsetAnyHyphenReading,
+    MODIFIED_RATIO_THRESHOLD,
+    type GroundingStatus,
+} from "./grounding";
 
 /** Tekst zwrocony przez JEDNO wywolanie narzedzia MCP + klucze kart, ktore z niego powstaly. */
 export interface McpSourceText {
@@ -276,19 +281,9 @@ export function matchQuoteInSource(
     const segments = splitGaps(normalize(quote).replace(/^"+|"+$/g, "").trim());
     if (segments.length === 0) return { status: "BRAK_ZRODLA", ratio: 1, at: -1 };
 
-    let cursor = 0;
-    let first = -1;
-    let exact = true;
-    for (const seg of segments) {
-        const idx = src.indexOf(seg, cursor);
-        if (idx === -1) {
-            exact = false;
-            break;
-        }
-        if (first === -1) first = idx;
-        cursor = idx + seg.length;
-    }
-    if (exact) return { status: "ZWERYFIKOWANY", ratio: 0, at: first };
+    // Dopasowanie dokladne przy kazdym odczycie dywizu na lamaniu linii.
+    const exact = exactOffsetAnyHyphenReading(sourceText, segments);
+    if (exact) return { status: "ZWERYFIKOWANY", ratio: 0, at: exact.offset };
 
     let worst = 0;
     let firstAt = -1;

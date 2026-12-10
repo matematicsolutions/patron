@@ -12,8 +12,17 @@
 
 import type { ParsedCitation } from "../chat/types";
 
-const QUOTE_CHARS = /[„”“»«’‘'`]/g;
-const DASHES = /[—–]/g;
+// Znaki, ktore polski PDF wstawia naprawde. Ten sam zestaw co w skillach
+// (citation-grounding-pl, doc-intel-contract-pl) - jedna tablica prawdy.
+const QUOTE_CHAR = /^[„“”‟«»‹›‘’‚‛`´']$/;
+const DASH_CHAR = /^[‐‑‒–—―−⁃－]$/;
+// Kreski, ktore na koncu wiersza znacza przeniesienie wyrazu (miekki dywiz wliczony).
+const HYPHENS = new Set([
+    "-", "­", "‐", "‑", "‒", "–", "—", "―", "−", "⁃", "－",
+]);
+// Niewidzialne w PDF, obecne w warstwie tekstowej: miekki dywiz, zerowa szerokosc, BOM, word joiner.
+const DROP = new Set(["­", "​", "‌", "‍", "﻿", "⁠"]);
+const COMBINING = /\p{M}/u;
 
 /** Status mechaniczny pojedynczego cytatu (lustro skilla citation-grounding-pl). */
 export type GroundingStatus =
@@ -63,15 +72,124 @@ export type SourceResolver = (doc_id: string) => string | null;
 /** Prog stosunku edit-distance ponizej ktorego cytat to ZMODYFIKOWANY (nie halucynacja). */
 export const MODIFIED_RATIO_THRESHOLD = 0.15;
 
-export function normalize(s: string | null | undefined): string {
+/**
+ * Trzy odczyty dywizu na lamaniu linii. Bez slownika nie da sie rozstrzygnac,
+ * ktory jest prawdziwy, wiec dopasowanie dokladne probuje wszystkich po kolei
+ * (sam "join" odrzucal PRAWDZIWY cytat z lacznikiem na koncu wiersza - falszywy
+ * czerwony na nazwisku dwuczlonowym):
+ *   join        "postano-\nwienie"  -> "postanowienie"    (przeniesienie wyrazu; domyslny)
+ *   keep        "bialo-\nczerwona"  -> "bialo-czerwona"   (wyraz zlozony, nazwisko dwuczlonowe)
+ *   keep_space  "dwu-\ni trzyletni" -> "dwu- i trzyletni" (lacznik zawieszony)
+ */
+export const HYPHEN_BREAK_MODES = ["join", "keep", "keep_space"] as const;
+export type HyphenBreak = (typeof HYPHEN_BREAK_MODES)[number];
+
+/** Pozycja pierwszego segmentu, gdy WSZYSTKIE segmenty stoja w zrodle w kolejnosci; inaczej -1. */
+export function exactOffset(src: string, segments: string[]): number {
+    let cursor = 0;
+    let first = -1;
+    for (const seg of segments) {
+        const idx = src.indexOf(seg, cursor);
+        if (idx === -1) return -1;
+        if (first === -1) first = idx;
+        cursor = idx + seg.length;
+    }
+    return first;
+}
+
+/**
+ * Dopasowanie dokladne przy KAZDYM odczycie dywizu na lamaniu linii. Zwraca
+ * pozycje w zrodle znormalizowanym tym odczytem, ktory trafil, albo -1.
+ * Odczyty alternatywne sluza wylacznie trafieniu dokladnemu - nie luzuja
+ * progu dopasowania przyblizonego.
+ */
+export function exactOffsetAnyHyphenReading(
+    sourceText: string,
+    segments: string[],
+): { offset: number; mode: HyphenBreak } | null {
+    for (const mode of HYPHEN_BREAK_MODES) {
+        const offset = exactOffset(normalize(sourceText, mode), segments);
+        if (offset !== -1) return { offset, mode };
+    }
+    return null;
+}
+
+function mapChar(ch: string): string {
+    if (DROP.has(ch)) return "";
+    if (QUOTE_CHAR.test(ch)) return '"';
+    if (DASH_CHAR.test(ch)) return "-";
+    if (ch === "…") return "...";
+    if (ch === "ß" || ch === "ẞ") return "ss";
+    return ch;
+}
+
+/**
+ * Normalizacja tekstu do porownania cytatu ze zrodlem. Kontrakt: tablica prawdy
+ * `normalizacja.cases.json` (ta sama, ktora realizuja `evidence.py` i
+ * `ground-citations.mjs` w skillach) - test konformancji obok.
+ *
+ * Do 2026-11-27 ta funkcja znala dwa rodzaje kresek i nic wiecej: zdawala 19 z 38
+ * przypadkow tablicy. Cytat prawdziwy, ale wziety ze zrodla z miekkim dywizem
+ * (justowany PDF), dywizem nielamliwym w sygnaturze, znakiem zerowej szerokosci
+ * albo zapisanego w NFD, dostawal ZMODYFIKOWANY zamiast ZWERYFIKOWANY.
+ */
+export function normalize(
+    s: string | null | undefined,
+    hyphenBreak: HyphenBreak = "join",
+): string {
     if (s == null) return "";
-    return String(s)
-        .replace(/-\s*\n\s*/g, "") // myslnik przenoszenia na koncu wiersza
-        .replace(QUOTE_CHARS, '"') // ujednolicenie cudzyslowow
-        .replace(DASHES, "-") // ujednolicenie myslnikow
-        .toLowerCase()
-        .replace(/\s+/g, " ") // zwiniecie bialych znakow
-        .trim();
+    const text = String(s);
+    const n = text.length;
+    let out = "";
+    let pendingSpace = false;
+    let i = 0;
+    while (i < n) {
+        // 1) grupa: punkt kodowy + nastepujace znaki laczace -> NFC (wejscie w NFD)
+        let j = i + ((text.codePointAt(i) ?? 0) > 0xffff ? 2 : 1);
+        while (j < n && COMBINING.test(String.fromCodePoint(text.codePointAt(j) ?? 0))) {
+            j += (text.codePointAt(j) ?? 0) > 0xffff ? 2 : 1;
+        }
+        const group = text.slice(i, j).normalize("NFC");
+
+        // 2) kreska + (spacje/taby) + lamanie linii: odczyt wg `hyphenBreak`.
+        //    Miekki dywiz U+00AD znaczy WYLACZNIE przeniesienie - laczony w kazdym trybie.
+        if (group.length === 1 && HYPHENS.has(group)) {
+            let k = j;
+            while (k < n && (text[k] === " " || text[k] === "\t")) k++;
+            if (k < n && (text[k] === "\r" || text[k] === "\n")) {
+                while (k < n && /[\r\n \t]/.test(text[k])) k++;
+                if (hyphenBreak === "join" || group === "­") {
+                    pendingSpace = false;
+                } else {
+                    if (pendingSpace && out.length > 0) out += " ";
+                    out += "-";
+                    pendingSpace = hyphenBreak === "keep_space";
+                }
+                i = k;
+                continue;
+            }
+        }
+
+        let piece = "";
+        for (const ch of group) piece += mapChar(ch);
+        if (piece === "") {
+            i = j;
+            continue;
+        }
+        // 3) biale znaki (\s obejmuje NBSP): jedna spacja, wiodace i koncowe pomijamy
+        if (/^\s+$/.test(piece)) {
+            pendingSpace = out.length > 0;
+            i = j;
+            continue;
+        }
+        if (pendingSpace) {
+            out += " ";
+            pendingSpace = false;
+        }
+        out += piece.toLowerCase();
+        i = j;
+    }
+    return out;
 }
 
 // Cytat moze zawierac luki [...] lub ... oznaczajace pominiety fragment.
@@ -163,26 +281,16 @@ export function verifyOne(
         };
     }
 
-    // 1) proba dokladna - wszystkie segmenty w kolejnosci
-    let cursor = 0;
-    let firstOffset = -1;
-    let exact = true;
-    for (const seg of segments) {
-        const idx = src.indexOf(seg, cursor);
-        if (idx === -1) {
-            exact = false;
-            break;
-        }
-        if (firstOffset === -1) firstOffset = idx;
-        cursor = idx + seg.length;
-    }
+    // 1) proba dokladna - wszystkie segmenty w kolejnosci, przy kazdym odczycie
+    //    dywizu na lamaniu linii (join pierwszy = dotychczasowe zachowanie)
+    const exact = exactOffsetAnyHyphenReading(sourceText, segments);
     if (exact) {
         return {
             ...base,
             status: "ZWERYFIKOWANY",
             decision: "verified",
             worstRatio: 0,
-            offset: firstOffset,
+            offset: exact.offset,
         };
     }
 
