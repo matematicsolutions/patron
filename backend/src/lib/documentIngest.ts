@@ -37,6 +37,7 @@ import {
 import { createServerSupabase } from "./supabase";
 import { convertToMarkdown } from "./convert/toMarkdown";
 import { runOcr, isOcrConfigured } from "./convert/ocrRunner";
+import { rasterizePdfPages } from "./convert/pdfRaster";
 import { logErrorClass } from "./log-error-class";
 
 // ADR-0074: typy bazowe zawsze; obrazy/skany akceptowane tylko gdy OCR (Chandra)
@@ -328,6 +329,8 @@ export async function ingestDocument(
           extractDocxText:
             suffix === "doc" ? extractDocText : extractDocxBodyText,
           ocr: runOcr,
+          // Tesseract nie czyta PDF-ow: skan idzie do OCR jako obrazy stron.
+          rasterizePdf: rasterizePdfPages,
         },
       );
       scanText = conv.markdown;

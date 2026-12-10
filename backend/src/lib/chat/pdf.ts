@@ -217,6 +217,69 @@ export async function extractPdfDocument(
 }
 
 /**
+ * Prog "strona ma warstwe tekstu": tyle znaczacych znakow (bez bialych) na
+ * JEDNEJ stronie. Ponizej - strone traktujemy jak skan i dajemy ja do OCR.
+ * Jeden prog dla wgrywania (toMarkdown) i czatu (tool-dispatch), zeby obie
+ * strony liczyly to samo. Decyzja zapada PER STRONA: akta mieszane (pismo z
+ * tekstem + doklejone kserowki) przy progu na caly plik gubily skany po cichu.
+ */
+export const PAGE_TEXT_THRESHOLD = 20;
+
+/** Liczba znaczacych znakow strony (bez bialych znakow). */
+export function meaningfulChars(pageText: string): number {
+    return pageText.replace(/\s+/g, "").length;
+}
+
+/** Czy strona ma dosc tekstu, by NIE byc traktowana jak skan. */
+export function pageHasText(pageText: string): boolean {
+    return meaningfulChars(pageText) >= PAGE_TEXT_THRESHOLD;
+}
+
+/**
+ * Tresc kolejnych stron (bez znacznikow `[Page N]`); indeks 0 = strona 1.
+ * Granice z `pageOffsets`, gdy sa (pewne - sami sklejalismy tekst); bez nich -
+ * po znacznikach (wolajacy z atrapa ekstrakcji). Pusty wynik, gdy dokument sie
+ * nie otworzyl.
+ */
+export function pdfPageTexts(ext: Pick<PdfExtraction, "text" | "pageOffsets" | "pageCount">): string[] {
+    const { text, pageOffsets } = ext;
+    if (!text) return [];
+    const bezZnacznika = (s: string) => s.replace(/^\[Page \d+\]\n?/, "");
+    if (pageOffsets && pageOffsets.length > 0) {
+        return pageOffsets.map((start, i) => {
+            const end = i + 1 < pageOffsets.length ? pageOffsets[i + 1]! - 2 : text.length;
+            return bezZnacznika(text.slice(start, end));
+        });
+    }
+    const znaczniki = [...text.matchAll(/\[Page (\d+)\]/g)];
+    return znaczniki.map((m, i) => {
+        const start = (m.index ?? 0) + m[0].length;
+        const end = i + 1 < znaczniki.length ? (znaczniki[i + 1]!.index ?? text.length) : text.length;
+        return text.slice(start, end).replace(/^\n/, "").replace(/\n+$/, "");
+    });
+}
+
+/**
+ * Sklada tekst z tresci stron w tym samym ksztalcie co `extractPdfDocument`
+ * (`[Page N]\n<tresc>`, strony sklejone "\n\n") i liczy `pageOffsets`.
+ * `naglowek` (opcjonalny) stoi PRZED strona 1 - offsety go uwzgledniaja, wiec
+ * zakres stron (pagesSlice) nadal tnie dokladnie po stronach.
+ */
+export function rebuildPdfText(
+    strony: string[],
+    naglowek = "",
+): { text: string; pageOffsets: number[] } {
+    const parts = strony.map((t, i) => `[Page ${i + 1}]\n${t}`);
+    const pageOffsets: number[] = [];
+    let pozycja = naglowek.length;
+    for (const p of parts) {
+        pageOffsets.push(pozycja);
+        pozycja += p.length + 2;
+    }
+    return { text: naglowek + parts.join("\n\n"), pageOffsets };
+}
+
+/**
  * Sam tekst PDF - cienka nakladka na `extractPdfDocument` dla wolajacych,
  * ktorych struktura dokumentu nie interesuje (czat, narzedzia agenta).
  *

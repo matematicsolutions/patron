@@ -26,6 +26,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 
 ### Naprawione
 
+- **OCR zeskanowanych PDF-ow nie dzialal.** Sciezka skanu (PDF bez warstwy tekstu) wysylala do
+  zbundlowanego Tesseracta caly plik PDF, a Tesseract PDF-ow nie czyta: konczyl sie bledem
+  "Pdf reading is not supported" i kodem 1 (pomiar na Tesseract 5.4.0), ingest lapal wyjatek i
+  zostawal bez tekstu. Testy byly zielone, bo atrapa OCR sprawdzala tylko, ze cos poszlo do OCR -
+  jeden z nich wrecz wymagal wyslania PDF-a. Teraz kazda strona skanu jest renderowana do PNG
+  (300 dpi, limit 36 Mpx na strone) przez pdfjs-dist + `@napi-rs/canvas` (MIT; opcjonalna
+  zaleznosc pdfjs-dist, juz w package-lock i w instalatorze - zero nowych pakietow) i rozpoznawana
+  osobno, pod znacznikiem `[Page N]` w tym samym ksztalcie co sciezka tekstowa. Strona, ktorej nie
+  udalo sie wyrenderowac ani rozpoznac, zostaje pustym `[Page N]` z flaga dla mecenasa; gdy nie
+  uda sie zadna, konwersja rzuca zamiast oddac pusty sukces. Nowe: `backend/src/lib/convert/pdfRaster.ts`;
+  testy na syntetycznym skanie: `ocrPdfScan.raster.test.ts` (prawdziwy pdfjs + canvas, takze
+  kontrola, ze strona nie wyszla pusta) i `ocrPdfScan.tesseract.test.ts` (zywy Tesseract,
+  pomijany z komunikatem, gdy silnika nie ma).
+
+- **Czat widzial skan PDF jako pusty dokument - i to jako UDANY odczyt.** Narzedzia czatu
+  (`read_document`, `get_document_text`, `find_in_document`, grounding cytatu) czytaja PDF z
+  bajtow pliku. Skan nie ma warstwy tekstu, wiec dostawaly same znaczniki
+  `"[Page 1]\n\n\n[Page 2]\n"` - to nie jest komunikat bledu, wiec model dostawal pusty dokument
+  bez zadnego sygnalu, choc tekst z OCR lezal w `doc_chunks` od wgrania (odwrot do indeksu
+  istnial tylko w groundingu i tylko po bledzie odczytu, wiec dla PDF-a nie odpalal nigdy).
+  Teraz strony bez warstwy tekstu dostaja tekst z OCR z indeksu (fragmenty sklejane po stronach,
+  bez podwojen na zakladce), z naglowkiem dla modelu, ze to odczyt maszynowy; gdy OCR nie ma,
+  model dostaje wprost, ktorych stron NIE ma - nigdy same znaczniki. Zakres stron
+  (`get_document_text` z `start_page`) tnie po stronach z OCR. Nowe:
+  `backend/src/lib/chat/pdf-ocr-fallback.ts`; testy: `read-document-ocr.dispatch.test.ts`
+  (prawdziwy `runToolCalls`, pdf.js i indeks; czerwony przed poprawka) i
+  `pdf-ocr-fallback.test.ts` (sklejanie na prawdziwym `chunkText`, sprawdzone mutacja).
+
+- **Akta mieszane gubily strony-skany po cichu.** Decyzja "skan czy tekst" zapadala RAZ na caly
+  plik: 20 znakow tekstu w calym dokumencie wystarczalo, by PDF uznac za tekstowy, wiec pismo z
+  doklejona kserowka w ogole nie szlo do OCR, a strony-skany nie trafialy ani do indeksu, ani do
+  czatu - bez flagi. Teraz decyzja zapada PER STRONA (jeden prog `PAGE_TEXT_THRESHOLD` w
+  `backend/src/lib/chat/pdf.ts` dla wgrywania i czatu): renderowane i rozpoznawane sa tylko strony
+  bez tekstu, wynik scalany w kolejnosci stron, `ConvertResult.ocrPages` mowi ktore. Nieudany OCR
+  nie wywraca dokumentu - strony z tekstem zostaja, strona-skan bez rozpoznania dostaje flage;
+  strona z odrobina tekstu (sam podpis) zostaje przy swoim tekscie bez falszywej flagi. PDF w
+  calosci tekstowy: zero rasteryzacji i zero OCR, jak dotad. Test na zywym Tesseract z
+  syntetycznym PDF-em mieszanym (`ocrPdfScan.tesseract.test.ts`) - czerwony na starej logice.
+
 - **Agent nie czytal ZADNEGO PDF-a w czacie.** pdf.js przekazuje `data` do workera i odlacza jego
   ArrayBuffer; `readDocumentContent` po ekstrakcji robil `new Uint8Array(raw)` dla straznika
   input-security, to rzucalo `TypeError`, a `catch` zwracal "Document could not be read." - dla

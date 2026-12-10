@@ -14,6 +14,7 @@ import { createServerSupabase } from "../supabase";
 import { citationReminder } from "./prompts";
 import { resolveDocLabel } from "./citations";
 import { extractPdfDocument, type PdfExtraction } from "./pdf";
+import { uzupelnijStronyZOcr } from "./pdf-ocr-fallback";
 import { boundedDocumentText } from "./document-window";
 import { outlineForAgent, pagesSlice } from "./document-outline";
 import { buildStructureTree, type StructureTreeNode } from "../structure-tree";
@@ -190,6 +191,9 @@ async function readDocumentContent(
             // Ten sam tekst co extractPdfText (to cienka nakladka), plus zakladki
             // z tego samego otwarcia - dla get_document_outline.
             pdfMeta = await extractPdfDocument(raw);
+            // Strony bez warstwy tekstu (skan, akta mieszane): tekst z OCR z
+            // indeksu albo jawny komunikat - nigdy same znaczniki [Page N].
+            pdfMeta = await uzupelnijStronyZOcr(pdfMeta, documentId, db);
             text = pdfMeta.text;
             console.log(
                 `[read_document] pdf extracted length=${text.length} for ${logRef}`,
