@@ -7,6 +7,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 
 ## [Unreleased]
 
+### Bezpieczenstwo
+
+- **Next.js 16.4.0 -> 16.4.6 (frontend).** `npm audit` zglaszal dla 16.4.0 dziesiec podatnosci,
+  w tym dwie krytyczne (zdalne wykonanie kodu bez uwierzytelnienia: GHSA-2464-fhr4-w9xw w
+  optymalizacji obrazow SVG i GHSA-673q-mjm6-r5xr w funkcjach `use cache`), a `next build`
+  przerywal build ostrzezeniem. W desktopie frontend slucha tylko na `127.0.0.1`, wiec ryzyko
+  dotyczy glownie trybu serwerowego. Zmiana obejmuje wylacznie rodzine pakietow Next
+  (`next`, `@next/*`, `eslint-config-next`) w tej samej linii 16.4; zaden inny pakiet w lockfile
+  nie zmienil wersji. Po zmianie `npm audit` nie zglasza podatnosci dla `next`.
+
 ### Dodane
 
 - **Narzedzie agenta `get_document_outline` i odczyt zakresu stron.** Dlugie PDF agent czytal
