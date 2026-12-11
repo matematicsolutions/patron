@@ -5,6 +5,7 @@
 // natywnego id OpenRoutera (prefiks zdjety w warstwie routingu).
 
 import { openRouterModelId } from "./models";
+import { providerErrorMessage } from "./provider-error";
 import type {
   StopReason,
   LlmMessage,
@@ -189,7 +190,7 @@ export async function streamOpenRouter(
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       const err = new Error(
-        `OpenRouter request failed (${response.status}): ${text || response.statusText}`,
+        providerErrorMessage("OpenRouter", response.status, response.statusText, text),
       );
       (err as { status?: number }).status = response.status;
       throw err;
@@ -301,7 +302,7 @@ export async function completeOpenRouterText(params: {
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     throw new Error(
-      `OpenRouter request failed (${response.status}): ${text || response.statusText}`,
+      providerErrorMessage("OpenRouter", response.status, response.statusText, text),
     );
   }
   const json = (await response.json()) as {

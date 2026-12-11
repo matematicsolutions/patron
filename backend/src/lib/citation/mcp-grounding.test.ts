@@ -62,6 +62,18 @@ describe("extractQuotedSpans", () => {
     });
 });
 
+describe("matchQuoteInSource - dywiz na lamaniu linii", () => {
+    it.each([
+        ["lacznik zawieszony", "Zawarto umowy dwu-\ni trzyletnie z najemca.", "umowy dwu- i trzyletnie"],
+        ["wyraz zlozony", "Na budynku wisi flaga bialo-\nczerwona od rana.", "flaga bialo-czerwona"],
+        ["nazwisko dwuczlonowe", "Skarge wniosla Anna Kowalska-\nNowak w terminie.", "Anna Kowalska-Nowak"],
+    ])("%s -> ZWERYFIKOWANY", (_opis, zrodlo, cytat) => {
+        const r = matchQuoteInSource(cytat, zrodlo);
+        expect(r.status).toBe("ZWERYFIKOWANY");
+        expect(r.ratio).toBe(0);
+    });
+});
+
 describe("matchQuoteInSource", () => {
     it("doslowny fragment = ZWERYFIKOWANY (ratio 0), niezaleznie od cudzyslowow/bialych znakow", () => {
         const r = matchQuoteInSource(

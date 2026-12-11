@@ -13,8 +13,11 @@ import { downloadFile } from "../storage";
 import { createServerSupabase } from "../supabase";
 import { citationReminder } from "./prompts";
 import { resolveDocLabel } from "./citations";
-import { extractPdfText } from "./pdf";
+import { extractPdfDocument, type PdfExtraction } from "./pdf";
+import { uzupelnijStronyZOcr } from "./pdf-ocr-fallback";
 import { boundedDocumentText } from "./document-window";
+import { outlineForAgent, pagesSlice } from "./document-outline";
+import { buildStructureTree, type StructureTreeNode } from "../structure-tree";
 import {
     normalizeReplicateCount,
     replicateDocumentCopies,
@@ -80,9 +83,24 @@ async function readDocumentContent(
     write: (s: string) => void,
     docIndex?: DocIndex,
     db?: ReturnType<typeof createServerSupabase>,
-    opts?: { emitEvents?: boolean },
+    opts?: {
+        emitEvents?: boolean;
+        /**
+         * Dla PDF: wynik ekstrakcji (tekst + zakladki) z TEGO SAMEGO odczytu, co
+         * zwracany tekst. Wypelniany dopiero PO strazniku input-security - z
+         * dokumentu wstrzymanego nie wychodzi nawet tytul zakladki.
+         */
+        pdfOut?: { value: PdfExtraction | null };
+        /**
+         * Jawny sygnal: true TYLKO gdy zwrocono tresc dokumentu. Zamiast zgadywac po
+         * prefiksie tekstu (isReadFailureSentinel) - dokument zaczynajacy sie od
+         * `Dokument "` bylby wtedy brany za wstrzymanie i oddany w calosci, bez okna.
+         */
+        okOut?: { value: boolean };
+    },
 ): Promise<string> {
     const emitEvents = opts?.emitEvents ?? true;
+    let pdfMeta: PdfExtraction | null = null;
     // R-CC-06: log operacyjny NIE niesie nazwy pliku pisma ani storage_path
     // (w kancelarii to czesto nazwisko klienta i rodzaj sprawy). Identyfikujemy
     // odczyt etykieta docLabel, document_id, typem i dlugosciami.
@@ -170,7 +188,13 @@ async function readDocumentContent(
         }
         let text: string;
         if (docInfo.file_type === "pdf") {
-            text = await extractPdfText(raw);
+            // Ten sam tekst co extractPdfText (to cienka nakladka), plus zakladki
+            // z tego samego otwarcia - dla get_document_outline.
+            pdfMeta = await extractPdfDocument(raw);
+            // Strony bez warstwy tekstu (skan, akta mieszane): tekst z OCR z
+            // indeksu albo jawny komunikat - nigdy same znaczniki [Page N].
+            pdfMeta = await uzupelnijStronyZOcr(pdfMeta, documentId, db);
+            text = pdfMeta.text;
             console.log(
                 `[read_document] pdf extracted length=${text.length} for ${logRef}`,
             );
@@ -233,6 +257,8 @@ async function readDocumentContent(
         }
 
         emitDocRead();
+        if (opts?.pdfOut) opts.pdfOut.value = pdfMeta;
+        if (opts?.okOut) opts.okOut.value = true;
         return text;
     } catch (err) {
         // Tylko klasa/kod bledu: komunikat (np. ENOENT ze sciezka storage,
@@ -812,6 +838,27 @@ function memoryScopes(
     };
 }
 
+/**
+ * Argumenty narzedzia od modelu. Zly JSON nie moze po cichu stac sie `{}`: narzedzie ruszyloby na
+ * wartosciach domyslnych, a model nie dowiedzialby sie o swoim bledzie. Pusty ciag to brak argumentow.
+ * Komunikat nie cytuje tresci, bo w argumentach bywaja dane sprawy.
+ */
+export function parseToolArguments(
+    surowe: string | undefined,
+): { ok: true; args: Record<string, unknown> } | { ok: false; error: string } {
+    const blad = "Argumenty narzedzia to nieprawidlowy JSON albo nie obiekt. Wyslij poprawny obiekt JSON.";
+    let wartosc: unknown;
+    try {
+        wartosc = JSON.parse(surowe || "{}");
+    } catch {
+        return { ok: false, error: blad };
+    }
+    if (wartosc === null || typeof wartosc !== "object" || Array.isArray(wartosc)) {
+        return { ok: false, error: blad };
+    }
+    return { ok: true, args: wartosc as Record<string, unknown> };
+}
+
 export async function runToolCalls(
     toolCalls: ToolCall[],
     docStore: DocStore,
@@ -872,12 +919,16 @@ export async function runToolCalls(
     const turnChatId = turnCtx?.chatId ?? null;
 
     for (const tc of toolCalls) {
-        let args: Record<string, unknown> = {};
-        try {
-            args = JSON.parse(tc.function.arguments || "{}");
-        } catch {
-            /* ignore */
+        const parsed = parseToolArguments(tc.function.arguments);
+        if (!parsed.ok) {
+            toolResults.push({
+                role: "tool",
+                tool_call_id: tc.id,
+                content: JSON.stringify({ error: parsed.error }),
+            });
+            continue;
         }
+        const args = parsed.args;
 
         if (tc.function.name === "remember") {
             // Normalizacja PRZED bramka (ADR-0137, audyt B-04): karta i sciezka
@@ -1145,17 +1196,26 @@ export async function runToolCalls(
                 typeof args.char_offset === "number" ? args.char_offset : 0;
             const maxChars =
                 typeof args.max_chars === "number" ? args.max_chars : undefined;
+            // Zakres stron (PDF, znaczniki [Page N]) - para z get_document_outline:
+            // agent czyta spis, potem TYLKO strony wybranej sekcji.
+            const startPage =
+                typeof args.start_page === "number" ? args.start_page : undefined;
+            const endPage =
+                typeof args.end_page === "number" ? args.end_page : undefined;
+            const pdfOut: { value: PdfExtraction | null } = { value: null };
+            const okOut = { value: false };
             const full = await readDocumentContent(
                 docId,
                 docStore,
                 write,
                 docIndex,
                 db,
+                { pdfOut, okOut },
             );
-            if (isReadFailureSentinel(full)) {
+            if (!okOut.value) {
                 // Brak dokumentu / blad odczytu / wstrzymanie input-security -
                 // zwroc komunikat bez okienkowania (jak read_document), nie udawaj
-                // okna tekstu.
+                // okna tekstu. Jawna flaga, nie prefiks tekstu.
                 toolResults.push({
                     role: "tool",
                     tool_call_id: tc.id,
@@ -1166,13 +1226,48 @@ export async function runToolCalls(
                 const documentId = docIndex?.[docId]?.document_id;
                 if (filename)
                     docsRead.push({ filename, document_id: documentId });
-                const window = boundedDocumentText(full, charOffset, maxChars);
+                const zakres =
+                    startPage !== undefined || endPage !== undefined
+                        ? pagesSlice(
+                              full,
+                              pdfOut.value?.pageOffsets,
+                              startPage,
+                              endPage,
+                          )
+                        : null;
+                if (zakres && "error" in zakres) {
+                    toolResults.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: JSON.stringify({
+                            doc_id: docId,
+                            filename: filename ?? docId,
+                            error: zakres.error,
+                        }),
+                    });
+                    continue;
+                }
+                // Z zakresem stron okno (char_offset/next_offset) liczy sie
+                // WEWNATRZ tego zakresu - opisane w definicji narzedzia.
+                const window = boundedDocumentText(
+                    zakres ? zakres.text : full,
+                    charOffset,
+                    maxChars,
+                );
                 toolResults.push({
                     role: "tool",
                     tool_call_id: tc.id,
                     content: JSON.stringify({
                         doc_id: docId,
                         filename: filename ?? docId,
+                        ...(zakres
+                            ? {
+                                  start_page: zakres.start_page,
+                                  end_page: zakres.end_page,
+                                  page_count: zakres.page_count,
+                                  end_page_clamped: zakres.clamped,
+                              }
+                            : {}),
                         char_offset: window.charOffset,
                         max_chars: window.maxChars,
                         total_chars: window.totalChars,
@@ -1185,6 +1280,54 @@ export async function runToolCalls(
                     }),
                 });
             }
+        } else if (tc.function.name === "get_document_outline") {
+            // Spis tresci z zakladek PDF z zakresami stron. Drzewo liczone z TYCH
+            // SAMYCH bajtow i TEGO SAMEGO odczytu co tekst (biezaca wersja, guard
+            // input-security) - nie z documents.structure_tree, ktore powstaje
+            // przy wgraniu oryginalu i po nowej wersji wskazywaloby inne strony.
+            const rawDocId = args.doc_id as string;
+            const docId =
+                resolveDocLabel(rawDocId, docStore, docIndex) ?? rawDocId;
+            const pdfOut: { value: PdfExtraction | null } = { value: null };
+            const okOut = { value: false };
+            const full = await readDocumentContent(
+                docId,
+                docStore,
+                write,
+                docIndex,
+                db,
+                { pdfOut, okOut },
+            );
+            let content: string;
+            if (!okOut.value) {
+                // Komunikat porazki odczytu (krotki, bez tresci dokumentu).
+                content = full;
+            } else {
+                const filename = docStore.get(docId)?.filename ?? docId;
+                const spis = pdfOut.value
+                    ? outlineForAgent(
+                          buildStructureTree("pdf", pdfOut.value, "") as
+                              | StructureTreeNode[]
+                              | null,
+                          pdfOut.value.pageCount,
+                          {
+                              maxDepth:
+                                  typeof args.max_depth === "number"
+                                      ? args.max_depth
+                                      : undefined,
+                              nodeId:
+                                  typeof args.node_id === "string"
+                                      ? args.node_id
+                                      : undefined,
+                          },
+                      )
+                    : {
+                          available: false,
+                          reason: "An outline is available only for PDF documents with bookmarks. Use find_in_document for targeted lookups or get_document_text to read the document.",
+                      };
+                content = JSON.stringify({ doc_id: docId, filename, ...spis });
+            }
+            toolResults.push({ role: "tool", tool_call_id: tc.id, content });
         } else if (tc.function.name === "find_in_document") {
             const rawDocId = args.doc_id as string;
             const docId =

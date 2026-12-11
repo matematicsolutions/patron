@@ -19,7 +19,15 @@ vi.mock("../storage", () => ({
     storageKey: vi.fn(),
     uploadFile: vi.fn(),
 }));
-vi.mock("./pdf", () => ({ extractPdfText: vi.fn(async () => TEKST) }));
+// readDocumentContent bierze tekst PDF z extractPdfDocument (tekst + zakladki z
+// jednego odczytu, dla get_document_outline); extractPdfText zostaje dla innych.
+// Reszta modulu (helpery stron: prog tekstu, podzial na strony) zostaje prawdziwa -
+// sciezka odczytu uzupelnia nimi strony bez warstwy tekstu (2026-12-03).
+vi.mock("./pdf", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("./pdf")>()),
+    extractPdfText: vi.fn(async () => TEKST),
+    extractPdfDocument: vi.fn(async () => ({ text: TEKST, pageCount: 1, outline: null })),
+}));
 
 import { getDocumentTextForGrounding } from "./tool-dispatch";
 import type { DocStore } from "./types";

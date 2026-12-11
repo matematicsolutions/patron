@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ParsedCitation } from "../chat/types";
 import {
+    HYPHEN_BREAK_MODES,
     MODIFIED_RATIO_THRESHOLD,
+    exactOffset,
     normalize,
     verifyCitations,
     verifyOne,
@@ -24,6 +26,52 @@ describe("normalize", () => {
     });
     it("skleja myslnik przenoszenia z konca wiersza", () => {
         expect(normalize("odpowie-\ndzialnosc")).toBe("odpowiedzialnosc");
+    });
+});
+
+describe("dywiz na lamaniu linii - trzy odczyty", () => {
+    // Sam odczyt "join" dawal czerwony o cytacie, ktory W ZRODLE JEST.
+    const PRZYPADKI: Array<[string, string, string]> = [
+        ["przeniesienie wyrazu", "Sad wydal postano-\nwienie w sprawie.", "wydal postanowienie w sprawie"],
+        ["lacznik zawieszony", "Zawarto umowy dwu-\ni trzyletnie z najemca.", "umowy dwu- i trzyletnie"],
+        ["wyraz zlozony", "Na budynku wisi flaga bialo-\nczerwona od rana.", "flaga bialo-czerwona"],
+        ["nazwisko dwuczlonowe", "Pozwana Anna Kowalska-\nNowak wniosla.", "Anna Kowalska-Nowak"],
+        ["lamanie CRLF ze spacja", "Pozwana Anna Kowalska- \r\n  Nowak wniosla.", "Anna Kowalska-Nowak"],
+    ];
+
+    it.each(PRZYPADKI)("%s -> ZWERYFIKOWANY", (_opis, zrodlo, cytat) => {
+        const r = verifyOne(cite(cytat), zrodlo);
+        expect(r.status).toBe("ZWERYFIKOWANY");
+        expect(r.decision).toBe("verified");
+        expect(r.worstRatio).toBe(0);
+    });
+
+    it("kontrola pozytywna: sam join znajduje tylko przeniesienie wyrazu", () => {
+        const samJoin = PRZYPADKI.slice(0, 4).map(([, zrodlo, cytat]) =>
+            exactOffset(normalize(zrodlo), [normalize(cytat)]) !== -1 ? 1 : 0,
+        );
+        expect(samJoin).toEqual([1, 0, 0, 0]);
+    });
+
+    it("normalize domyslnie bez zmian, tryby jawne zostawiaja dywiz", () => {
+        expect(normalize("postano-\nwienie")).toBe("postanowienie");
+        expect(normalize("bialo-\nczerwona", "keep")).toBe("bialo-czerwona");
+        expect(normalize("dwu-\ni trzy", "keep_space")).toBe("dwu- i trzy");
+        expect(HYPHEN_BREAK_MODES).toEqual(["join", "keep", "keep_space"]);
+    });
+
+    it("cytat, ktorego nie ma, nadal nie jest zweryfikowany", () => {
+        const r = verifyOne(
+            cite("Anna Kowalska-Wisniewska wniosla apelacje od wyroku"),
+            "Pozwana Anna Kowalska-\nNowak wniosla.",
+        );
+        expect(r.status).not.toBe("ZWERYFIKOWANY");
+    });
+
+    it("odczyt alternatywny nie luzuje dopasowania przyblizonego", () => {
+        // jedna litera inna w nazwisku: nie moze stac sie zielone przez inny odczyt dywizu
+        const r = verifyOne(cite("Anna Kowalska-Nowsk"), "Pozwana Anna Kowalska-\nNowak wniosla.");
+        expect(r.status).not.toBe("ZWERYFIKOWANY");
     });
 });
 

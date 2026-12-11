@@ -55,6 +55,7 @@ import {
     isAckDigest,
 } from "../lib/audit-chain-status";
 import { checkProjectAccess } from "../lib/access";
+import { appVersion } from "../lib/app-version";
 import {
     buildComputeNowResponse,
     parseComputerByLabel,
@@ -1022,7 +1023,9 @@ auditRouter.get(
             deliverableMd,
             citations,
             auditLogExcerpt: excerpt,
-            modelVersions: { model, model_source: modelSource },
+            // Wersja Patrona w pakiecie dowodowym (ADR-0155): pakiet mowil, JAKIM
+            // MODELEM powstal deliverable, ale nie mowil, JAKA WERSJA aplikacji.
+            modelVersions: { model, model_source: modelSource, patron: appVersion() },
             costLog: {
                 available: false,
                 full_text_len: deliverableMd.length,

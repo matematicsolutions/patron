@@ -192,6 +192,14 @@ function ensureSchemaUpgrades(conn: Database.Database): void {
   if (!hasColumn("tabular_cells", "corrected_content")) {
     conn.exec("alter table tabular_cells add column corrected_content text");
   }
+
+  // Upstream cfdcda6 / migracja Postgres 026: chat_messages.workflow.
+  // routes/chat.ts i routes/projectChat.ts zapisuja `workflow` na wiadomosci
+  // usera; bez kolumny shim odfiltrowywal pole po cichu i workflow znikal
+  // z historii czatu. JSON serializowany jak content/files (supabase-shim).
+  if (!hasColumn("chat_messages", "workflow")) {
+    conn.exec("alter table chat_messages add column workflow text");
+  }
 }
 
 /** Model embeddera z env (lustro embeddings.ts; tu bez importu - unik cyklu). */

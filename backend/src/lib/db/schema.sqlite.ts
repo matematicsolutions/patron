@@ -141,6 +141,7 @@ create table if not exists chat_messages (
   role text not null,
   content text,
   files text,
+  workflow text,
   annotations text,
   created_at text not null
 );

@@ -69,6 +69,37 @@ function get(url) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Profil tymczasowy smoke'a. Trzymany poza main(), zeby sciezke dalo sie podac
+// takze wtedy, gdy main() rzuci wyjatkiem. Kasowany tylko po PASS - po porazce
+// zostaje jako material do diagnozy.
+let profileDir = null;
+
+/**
+ * Kasuje profil tymczasowy. Best-effort z krotkimi ponowieniami: zaraz po
+ * `taskkill /T /F` Windows potrafi jeszcze trzymac uchwyty do plikow zabitego
+ * drzewa procesow, wiec pierwszy rmSync bywa odrzucony (EBUSY/EPERM). Nieudane
+ * sprzatanie NIE zmienia werdyktu smoke'a - to higiena, nie asercja.
+ */
+function sprzatnijProfil() {
+    if (!profileDir) return;
+    for (let proba = 0; proba < 5; proba++) {
+        try {
+            fs.rmSync(profileDir, { recursive: true, force: true });
+            profileDir = null;
+            return;
+        } catch {
+            // odczekaj synchronicznie - jestesmy juz po tescie, nikt nie czeka
+            const doKiedy = Date.now() + 300;
+            while (Date.now() < doKiedy) {
+                /* spin: setTimeout nie ma sensu w sciezce koncowej/catch */
+            }
+        }
+    }
+    console.warn(
+        `UWAGA: nie udalo sie skasowac profilu tymczasowego ${profileDir} - usun recznie.`,
+    );
+}
+
 async function main() {
     if (process.platform !== "win32") {
         console.error("e2e-smoke: artefakt desktop jest Windows-only.");
@@ -165,6 +196,7 @@ async function main() {
     }
 
     const profile = fs.mkdtempSync(path.join(os.tmpdir(), "patron-e2e-"));
+    profileDir = profile;
     const localDir = path.join(profile, "local");
     fs.mkdirSync(localDir, { recursive: true });
     console.log(`Profil tymczasowy: ${profile}`);
@@ -291,6 +323,13 @@ async function main() {
     spawnSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], {
         stdio: "ignore",
     });
+    // ...i profil tymczasowy. Do 2026-09-09 zostawal na dysku po KAZDYM
+    // uruchomieniu (zmierzone: dwa katalogi patron-e2e-* w Temp po dwoch
+    // przebiegach). Smoke, ktory smieci przy kazdym wywolaniu, zniecheca do
+    // uruchamiania go czesto - a ma byc odwrotnie. Przy porazce profil ZOSTAJE:
+    // logi backendu i baza sa wtedy jedynym materialem do diagnozy.
+    if (failures === 0) sprzatnijProfil();
+    else console.log(`Profil zostawiony do diagnozy: ${profileDir}`);
 
     console.log(
         failures === 0
@@ -302,5 +341,6 @@ async function main() {
 
 main().catch((err) => {
     console.error("e2e-smoke: blad:", err);
+    if (profileDir) console.error(`Profil zostawiony do diagnozy: ${profileDir}`);
     process.exit(1);
 });

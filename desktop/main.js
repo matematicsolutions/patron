@@ -243,6 +243,12 @@ function backendLocalEnv() {
   const loc = installLocale();
   if (loc) env.PATRON_LOCALE = loc;
 
+  // Wersja powloki dla backendu (ADR-0155). app.getVersion() czyta version z
+  // package.json zapakowanego w asar, czyli te liczbe, ktora electron-builder
+  // wpisal w ProductVersion pliku PATRON.exe i w define VERSION instalatora.
+  // Backend raportuje ja na /api/status i wpisuje do pakietu dowodowego.
+  env.PATRON_APP_VERSION = app.getVersion();
+
   // Embedder RAG: wskaz lokalnie zbundlowane wagi (dist-resources/backend/models),
   // jesli sa. Bez tego transformers.js probowalby pobrac z sieci (zablokowane
   // fail-closed) i retrieval degradowalby do BM25+graf. Ustawiamy tylko gdy

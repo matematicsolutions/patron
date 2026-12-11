@@ -9,6 +9,175 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 
 ### Governance
 
+- **Kopia ekstraktora powolan: opis zgodny ze stanem.** `backend/src/lib/citation-check/cytaty_pl.ts`
+  jest kopia publiczna z Repertorium: ten sam kod, bez komentarzy z historia decyzji, ktore
+  zostaja w domu. ADR-0157 i naglowek testu dryfu mowily "kopia 1:1"; teraz opisuja kopie
+  publiczna.
+
+## [1.5.0] - 2026-12-11
+
+Nota dla kancelarii: [docs/NOTA_WYDANIA_2026-12.md](docs/NOTA_WYDANIA_2026-12.md).
+
+### Bezpieczenstwo
+
+- **Next.js 16.4.0 -> 16.4.6 (frontend).** `npm audit` zglaszal dla 16.4.0 dziesiec podatnosci,
+  w tym dwie krytyczne (zdalne wykonanie kodu bez uwierzytelnienia: GHSA-2464-fhr4-w9xw w
+  optymalizacji obrazow SVG i GHSA-673q-mjm6-r5xr w funkcjach `use cache`), a `next build`
+  przerywal build ostrzezeniem. W desktopie frontend slucha tylko na `127.0.0.1`, wiec ryzyko
+  dotyczy glownie trybu serwerowego. Zmiana obejmuje wylacznie rodzine pakietow Next
+  (`next`, `@next/*`, `eslint-config-next`) w tej samej linii 16.4; zaden inny pakiet w lockfile
+  nie zmienil wersji. Po zmianie `npm audit` nie zglasza podatnosci dla `next`.
+- **Sprawa udostepniona: czlonek nie przebudowuje juz sprawy wlasciciela.** Dwie poprawki
+  uprawnien z projektu bazowego (mike 15f65f5, 2a6d9ea), przeniesione dopiero teraz. Osoba, ktorej
+  sprawe udostepniono (`shared_with`), mogla usunac folder w projekcie (`DELETE
+  /projects/:id/folders/:folderId`) oraz zmienic tytul, kolumny, zestaw dokumentow albo sprawe
+  przegladu tabelarycznego (`PATCH /tabular-review/:id`) - a zmiana zestawu dokumentow kasuje
+  komorki usunietych dokumentow. Teraz usuwanie folderu jest tylko dla wlasciciela (404, jak dla
+  sprawy cudzej), a definicje przegladu zmienia tylko wlasciciel (403); u nas bramka obejmuje
+  tez `columns_config` i `project_id`. Granica: tylko wlasciciel moze to, co nieodwracalnie
+  niszczy strukture albo definicje sprawy. Zalozenie, zmiana nazwy i przeniesienie folderu lub
+  dokumentu oraz wyczyszczenie komorek do ponownego wygenerowania (`clear-cells`, poprawki
+  czlowieka zostaja) pozostaja dla czlonka. Desktop ma jednego uzytkownika, wiec dotyczy to glownie
+  trybu serwerowego. Test: `backend/src/routes/authz-wlasciciel.test.ts` (5 przypadkow czerwonych
+  przed poprawka, obok kontrole pozytywne dla wlasciciela).
+- **Blad dostawcy modelu w czacie bez surowej odpowiedzi.** `openai.ts` i `openrouter.ts` wkladaly
+  do komunikatu bledu surowe cialo odpowiedzi dostawcy, a czat pokazywal z niego 240 znakow -
+  w tym zamaskowany fragment klucza (OpenAI przy 401) albo `error.metadata` z fragmentem
+  zgloszonego wejscia (moderacja OpenRouter). Teraz bierzemy tylko `error.message`, maskujemy
+  wzorce kluczy i tniemy do 160 znakow; cialo nie-JSON zostaje samym statusem. Realny powod
+  (brak klucza, nieznany model, limit) pozostaje widoczny. Nowe: `backend/src/lib/llm/provider-error.ts`
+  z testem (po wylaczeniu maskowania 4 z 9 testow czerwone).
+
+### Dodane
+
+- **Narzedzie agenta `get_document_outline` i odczyt zakresu stron.** Dlugie PDF agent czytal
+  oknami znakow albo wyszukiwaniem tekstu, bez mapy dokumentu. Teraz moze najpierw pobrac spis
+  tresci z zakladek PDF (sekcje z `node_id`, poziomem i zakresem stron, bez tekstu; wynik
+  `validateStructureTree` jako `issues`), a potem przeczytac tylko strony wybranej sekcji przez
+  `get_document_text(start_page, end_page)` - tekst zachowuje znaczniki `[Page N]` do cytowania.
+  Spis jest liczony z TYCH SAMYCH bajtow i tego samego odczytu co tekst (biezaca wersja, straznik
+  input-security), nie z `documents.structure_tree`; odpowiedz miesci sie w 60 000 znakow -
+  najpierw maleje glebokosc, potem lista jest JAWNIE przycinana (`truncated`). PDF bez zakladek,
+  dokument nie-PDF albo do 5 stron: `available: false` z odeslaniem do `find_in_document`.
+  Czysty rdzen w `backend/src/lib/chat/document-outline.ts`; drzewo wydzielone do
+  `backend/src/lib/structure-tree.ts` (re-eksport w `documentIngest.ts`). Wzorzec
+  "najpierw struktura, potem strony" z VectifyAI/PageIndex (MIT) - idea, nie kod. Zastrzezenie z
+  pomiaru: zakladki bywaja plaskie (tekst jednolity KC: 303 pozycje na poziomie 1, kazda linia
+  naglowka osobno), wiec spis jest mapa stron, nie zawsze drzewem rozdzialow.
+
+### Naprawione
+
+- **Wersje raportuje aplikacja (ADR-0155).** Backend i frontend niosly w `package.json` wersje
+  `1.3.0` przez dwa wydania, a jedynym zrodlem wersji dla kancelarii byl Panel sterowania, czyli
+  wpis instalatora w rejestrze Windows, ktory potrafi zostac nieprzepisany po aktualizacji. Teraz
+  powloka podaje backendowi `PATRON_APP_VERSION`, `GET /api/status` niesie
+  `app: { version, source, locale }`, a pakiet dowodowy deliverable wypelnia pole
+  `model_versions.patron` (dotad puste). Wpis deinstalacji przestaje niesc wersje w nazwie i
+  dostaje wydawce. Test `backend/src/lib/app-version.test.ts` porownuje wersje backendu, frontendu
+  i raportowana z `desktop/package.json` - byl czerwony na `1.3.0`. Nie weszly: skrypt bramki
+  wersji w budowaniu instalatorow i edycja w nazwie wpisu (opis w ADR-0155).
+- **Historia czatu gubila workflow uzyty w pytaniu.** `routes/chat.ts` i `routes/projectChat.ts`
+  zapisuja `workflow` na wiadomosci uzytkownika, ale tabela `chat_messages` nie miala tej kolumny
+  (upstream cfdcda6). Na desktopie warstwa SQLite po cichu odrzucala pole, w trybie serwerowym
+  insert padal i znikalo cale pytanie. Kolumna doszla w `schema.sqlite.ts`, w upgradzie
+  istniejacych baz (`ensureSchemaUpgrades`), w `schema.sql` i w migracji Postgres
+  `026_chat_messages_workflow.sql`. Test: `backend/src/lib/db/chat-messages-workflow.test.ts`
+  (swieza baza i baza z 1.4.0; oba czerwone przed poprawka).
+- **OCR zeskanowanych PDF-ow nie dzialal.** Sciezka skanu (PDF bez warstwy tekstu) wysylala do
+  zbundlowanego Tesseracta caly plik PDF, a Tesseract PDF-ow nie czyta: konczyl sie bledem
+  "Pdf reading is not supported" i kodem 1 (pomiar na Tesseract 5.4.0), ingest lapal wyjatek i
+  zostawal bez tekstu. Testy byly zielone, bo atrapa OCR sprawdzala tylko, ze cos poszlo do OCR -
+  jeden z nich wrecz wymagal wyslania PDF-a. Teraz kazda strona skanu jest renderowana do PNG
+  (300 dpi, limit 36 Mpx na strone) przez pdfjs-dist + `@napi-rs/canvas` (MIT; opcjonalna
+  zaleznosc pdfjs-dist, juz w package-lock i w instalatorze - zero nowych pakietow) i rozpoznawana
+  osobno, pod znacznikiem `[Page N]` w tym samym ksztalcie co sciezka tekstowa. Strona, ktorej nie
+  udalo sie wyrenderowac ani rozpoznac, zostaje pustym `[Page N]` z flaga dla mecenasa; gdy nie
+  uda sie zadna, konwersja rzuca zamiast oddac pusty sukces. Nowe: `backend/src/lib/convert/pdfRaster.ts`;
+  testy na syntetycznym skanie: `ocrPdfScan.raster.test.ts` (prawdziwy pdfjs + canvas, takze
+  kontrola, ze strona nie wyszla pusta) i `ocrPdfScan.tesseract.test.ts` (zywy Tesseract,
+  pomijany z komunikatem, gdy silnika nie ma).
+
+- **Zawieszony silnik OCR nie trzyma juz wgrywania bez konca.** Skan idzie do OCR w trakcie
+  zadania wgrywania (ADR-0019: skan bezpieczenstwa na tekscie przed utrwaleniem bajtow), a
+  wywolanie silnika nie mialo limitu czasu - silnik, ktory sie nie konczy, zostawial mecenasa z
+  wiecznym wgrywaniem bez komunikatu. Teraz kazde wywolanie ma limit (`PATRON_OCR_TIMEOUT_MS`,
+  domyslnie 180 s - gesta strona A4 to ~10 s); po nim proces silnika jest zabijany, a strona
+  dostaje te sama flage co strona nierozpoznana. Test czerwony przed poprawka:
+  `backend/src/lib/convert/ocrRunner.timeout.test.ts` (atrapa silnika, ktora nigdy sie nie konczy;
+  sprawdza tez, ze proces zniknal).
+- **Strony skanu rozpoznawane naraz.** Do `PATRON_OCR_CONCURRENCY` stron w OCR jednoczesnie
+  (domyslnie polowa watkow procesora, 1-3). Pomiar 2026-12-10 na syntetycznym, gesto zapisanym
+  skanie A4 (6 stron, Tesseract 5.4, 12 watkow): strona po stronie 10,4 s/str., 3 naraz 5,9 s/str.
+  Kolejnosc stron, flagi i `ocrPages` nie zaleza od tej liczby; kolejna strona jest renderowana
+  dopiero, gdy zwolni sie miejsce. Testy: `backend/src/lib/convert/toMarkdown.concurrency.test.ts`
+  (limit, kolejnosc przy rozjechanych czasach, flagi w kolejnosci stron; mutant bez limitu =
+  3 testy czerwone).
+- **Czat widzial skan PDF jako pusty dokument - i to jako UDANY odczyt.** Narzedzia czatu
+  (`read_document`, `get_document_text`, `find_in_document`, grounding cytatu) czytaja PDF z
+  bajtow pliku. Skan nie ma warstwy tekstu, wiec dostawaly same znaczniki
+  `"[Page 1]\n\n\n[Page 2]\n"` - to nie jest komunikat bledu, wiec model dostawal pusty dokument
+  bez zadnego sygnalu, choc tekst z OCR lezal w `doc_chunks` od wgrania (odwrot do indeksu
+  istnial tylko w groundingu i tylko po bledzie odczytu, wiec dla PDF-a nie odpalal nigdy).
+  Teraz strony bez warstwy tekstu dostaja tekst z OCR z indeksu (fragmenty sklejane po stronach,
+  bez podwojen na zakladce), z naglowkiem dla modelu, ze to odczyt maszynowy; gdy OCR nie ma,
+  model dostaje wprost, ktorych stron NIE ma - nigdy same znaczniki. Zakres stron
+  (`get_document_text` z `start_page`) tnie po stronach z OCR. Nowe:
+  `backend/src/lib/chat/pdf-ocr-fallback.ts`; testy: `read-document-ocr.dispatch.test.ts`
+  (prawdziwy `runToolCalls`, pdf.js i indeks; czerwony przed poprawka) i
+  `pdf-ocr-fallback.test.ts` (sklejanie na prawdziwym `chunkText`, sprawdzone mutacja).
+
+- **Akta mieszane gubily strony-skany po cichu.** Decyzja "skan czy tekst" zapadala RAZ na caly
+  plik: 20 znakow tekstu w calym dokumencie wystarczalo, by PDF uznac za tekstowy, wiec pismo z
+  doklejona kserowka w ogole nie szlo do OCR, a strony-skany nie trafialy ani do indeksu, ani do
+  czatu - bez flagi. Teraz decyzja zapada PER STRONA (jeden prog `PAGE_TEXT_THRESHOLD` w
+  `backend/src/lib/chat/pdf.ts` dla wgrywania i czatu): renderowane i rozpoznawane sa tylko strony
+  bez tekstu, wynik scalany w kolejnosci stron, `ConvertResult.ocrPages` mowi ktore. Nieudany OCR
+  nie wywraca dokumentu - strony z tekstem zostaja, strona-skan bez rozpoznania dostaje flage;
+  strona z odrobina tekstu (sam podpis) zostaje przy swoim tekscie bez falszywej flagi. PDF w
+  calosci tekstowy: zero rasteryzacji i zero OCR, jak dotad. Test na zywym Tesseract z
+  syntetycznym PDF-em mieszanym (`ocrPdfScan.tesseract.test.ts`) - czerwony na starej logice.
+
+- **Agent nie czytal ZADNEGO PDF-a w czacie.** pdf.js przekazuje `data` do workera i odlacza jego
+  ArrayBuffer; `readDocumentContent` po ekstrakcji robil `new Uint8Array(raw)` dla straznika
+  input-security, to rzucalo `TypeError`, a `catch` zwracal "Document could not be read." - dla
+  `read_document`, `get_document_text` i `find_in_document`. Ten sam wzor w
+  `backend/src/routes/documents.ts` (nowa wersja dokumentu PDF). Zmierzone 2026-11-28 na
+  publicznym tekscie jednolitym KC: przed poprawka 0 znakow tresci, po - 510 448. Testy tego nie
+  widzialy, bo mockuja pdf.js. Naprawa u zrodla: `extractPdfDocument` podaje pdf.js kopie
+  bufora; test regresji na prawdziwym pdf.js w `backend/src/lib/documentIngest.outline.test.ts`.
+  Ingest nie byl dotkniety (konwersja dostaje wlasna kopie).
+- **`get_document_text` nie bierze juz tresci dokumentu za komunikat bledu.** Porazke odczytu
+  rozpoznawal po prefiksie tekstu (`Dokument "`), wiec dokument zaczynajacy sie od tych slow szedl
+  do modelu w calosci, z pominieciem okna `max_chars`. Teraz `readDocumentContent` daje jawna
+  flage sukcesu (`okOut`). Zakres stron liczy sie z granic stron podanych przez ekstrakcje
+  (`pageOffsets`), nie z parsowania znacznikow `[Page N]`, ktore tekst strony mogl udawac.
+- **Drzewo struktury PDF z zakladek ma hierarchie i strony.** `buildStructureTree` splaszczal
+  zakladki do jednego poziomu, wyrzucal podrozdzialy i nie podawal stron, choc pdf.js zna cel
+  kazdej zakladki. Teraz `extractPdfDocument` rozwiazuje cele (`getDestination` /
+  `getPageIndex`), a drzewo niesie `level`, `children` i `page_number`; strona nierozwiazana albo
+  spoza dokumentu = `null`, nigdy zla liczba, a przekroczenie limitu zakladek daje widoczny
+  wezel-znacznik. Nowa czysta funkcja `validateStructureTree` (granice, kolejnosc, dziecko przed
+  rodzicem) - konsumentem jest `get_document_outline` (pole `issues`). Pomiar na publicznym tekscie jednolitym Kodeksu cywilnego:
+  2574 zakladki w 4 poziomach, 2574/2574 stron zgodnych z czytnikiem pdfium. Test:
+  `backend/src/lib/documentIngest.outline.test.ts` (prawdziwy pdf.js na PDF skladanym w tescie).
+- **Prawdziwy cytat z dywizem na lamaniu linii nie dostaje juz czerwonego werdyktu.** Gdy
+  lacznik wypadl na koncu wiersza (wyraz zlozony, nazwisko dwuczlonowe, lacznik zawieszony),
+  sam odczyt "sklej" odrzucal cytat, ktory w zrodle jest. Dopasowanie dokladne probuje teraz po
+  kolei trzech odczytow (`join` / `keep` / `keep_space`) w `verifyOne` i `matchQuoteInSource`;
+  odczyt alternatywny liczy sie tylko przy trafieniu dokladnym i nie luzuje progu dopasowania
+  przyblizonego.
+- **Normalizacja cytatu zgodna z tablica prawdy (38/38, bylo 19/38).** `normalize()` znalo dwa
+  rodzaje kresek, wiec cytat prawdziwy, ale wziety ze zrodla z miekkim dywizem (justowany PDF),
+  dywizem nielamliwym w sygnaturze, znakiem zerowej szerokosci, minusem U+2212 albo zapisany w
+  NFD, dostawal ZMODYFIKOWANY zamiast ZWERYFIKOWANY. Teraz ta sama normalizacja co w skillach
+  weryfikacji cytatow (NFC, pelna rodzina kresek i cudzyslowow, znaki niewidzialne, wielokropek);
+  test konformancji czyta przypieta kopie wspolnej tablicy prawdy.
+- **Zle argumenty narzedzia nie znikaja po cichu.** Niepoprawny JSON albo argumenty niebedace
+  obiektem nie zamieniaja sie juz w pusty obiekt: wywolanie dostaje wynik z bledem, narzedzie
+  nie rusza, a reszta partii idzie dalej. Komunikat nie cytuje tresci argumentow.
+
+### Governance
+
 - **Warsztat poza repo publicznym.** Wewnetrzne raporty audytu z `docs/` i ich zestawy
   testow czerwonych (`backend/` i `frontend/`, osobny runner poza `npm test` i CI) przeniesione
   do prywatnego warsztatu; ustalenia naprawione sa opisane w tym pliku i w ADR, regresje
@@ -21,11 +190,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
   wycisza. W historii juz opublikowanej trafienia sa liczone jawnie i nie blokuja (jak
   `denied_path`); nowy commit z taka trescia blokuje push i CI. Kontrola pozytywna: 13 testow
   w `publication_gate_selftest.py`.
-- **Kopia ekstraktora powolan bez komentarzy.** `backend/src/lib/citation-check/cytaty_pl.ts`
-  to teraz kopia publiczna z Repertorium: ten sam kod, bez komentarzy z historia decyzji
-  (ADR-0157). Kopia niesie tez poprawke rozpoznawania przepisu w zapytaniu (artykul idzie do
-  aktu, ktorego skrot stoi tuz przy numerze). Wyciaganie powolan z pisma w PATRONIE dziala
-  bez zmian: pismo jest ciete na okna po jednym artykule.
+- **Testy i e2e mniej podatne na przeciazona maszyne.** `audit-verifier-assets.test.ts`
+  uruchamial osobny interpreter Pythona na kazdy wariant (do 15 po kolei) - prowadnik laduje
+  `verify.py` raz, a bloki Pythona maja limit 30 s; `egress-surface-parity.test.ts` czyta drzewo
+  `backend/src` raz zamiast trzech. `desktop/scripts/e2e-smoke.cjs` kasuje swoj profil tymczasowy
+  po przebiegu zakonczonym PASS (po porazce profil zostaje do diagnozy).
 
 ## [1.4.0] - 2026-10-10
 
@@ -1753,7 +1922,8 @@ First public release as **Patron** (re-branded fork of
 
 ---
 
-[Unreleased]: https://github.com/matematicsolutions/patron/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/matematicsolutions/patron/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/matematicsolutions/patron/releases/tag/v1.5.0
 [1.4.0]: https://github.com/matematicsolutions/patron/releases/tag/v1.4.0
 [1.3.0]: https://github.com/matematicsolutions/patron/releases/tag/v1.3.0
 [1.2.0]: https://github.com/matematicsolutions/patron/releases/tag/v1.2.0

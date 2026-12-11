@@ -50,9 +50,9 @@
 // `import(zmienna)` z niedoslownym specyfikatorem nie jest widoczny.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, posix, sep } from "node:path";
+import { join, posix, resolve, sep } from "node:path";
 import * as ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const SRC_DIR = join(__dirname, "..", "..");
 
@@ -247,6 +247,43 @@ interface Analiza {
 
 function parsuj(src: string, plik = "fixture.ts"): ts.SourceFile {
     return ts.createSourceFile(plik, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+}
+
+interface Zrodlo {
+    rel: string;
+    tekst: string;
+    sf: ts.SourceFile;
+}
+
+let migawka: Zrodlo[] | null = null;
+
+/**
+ * Pliki skanu czytane i parsowane RAZ dla calego pliku testow. Wczesniej drzewo
+ * bylo chodzone i czytane osobno w trzech testach, a parsowane dwa razy (AST
+ * analizy + transpileModule) - zmierzone 2026-10-20 przy CPU zajetym w 100%:
+ * test SDK (ponowny spacer i odczyt drzewa) trwal 6,6 s, ponad 5 s limitu.
+ */
+const zrodlaDoSkanu = (): Zrodlo[] =>
+    (migawka ??= plikiDoSkanu().map((f) => {
+        const tekst = readFileSync(f, "utf8");
+        return { rel: wzgledna(f), tekst, sf: parsuj(tekst, f) };
+    }));
+
+/**
+ * Pliki z bledem skladni - diagnostyka syntaktyczna z JUZ sparsowanych drzew
+ * (`getSyntacticDiagnostics`, to samo zrodlo, z ktorego bierze ja
+ * `transpileModule`), bez drugiego parsowania i bez emisji JS.
+ */
+function bledySkladni(zrodla: readonly Pick<Zrodlo, "rel" | "sf">[]): string[] {
+    const klucz = (nazwa: string): string => naSlashe(resolve(nazwa));
+    const poNazwie = new Map(zrodla.map((z) => [klucz(z.sf.fileName), z.sf]));
+    const opcje: ts.CompilerOptions = { noResolve: true, noLib: true, types: [] };
+    const host = ts.createCompilerHost(opcje);
+    host.getSourceFile = (nazwa) => poNazwie.get(klucz(nazwa));
+    const program = ts.createProgram([...poNazwie.keys()], opcje, host);
+    // mianownik: program trzyma DOKLADNIE nasze drzewa, nie puste ani obce
+    expect(program.getSourceFiles().length, "program diagnostyki zgubil pliki").toBe(zrodla.length);
+    return zrodla.filter((z) => program.getSyntacticDiagnostics(z.sf).length > 0).map((z) => z.rel);
 }
 
 function odwiedz(n: ts.Node, f: (n: ts.Node) => void): void {
@@ -559,10 +596,7 @@ const jestPowierzchnia = (a: Analiza): boolean =>
  * sprawdzany tak samo jak wolajacy completeText).
  */
 function analizujDrzewo(): Map<string, Analiza> {
-    const pliki = plikiDoSkanu().map((f) => ({
-        rel: wzgledna(f),
-        sf: parsuj(readFileSync(f, "utf8"), f),
-    }));
+    const pliki = zrodlaDoSkanu();
     let zewn = new Map<string, readonly string[]>();
     for (let i = 0; i < 6; i++) {
         const wyniki = new Map<string, Analiza>();
@@ -629,10 +663,23 @@ function rozjazdyWpisu(wpis: WpisRejestru, a: Analiza): string[] {
 const nieStrzezone = (a: Analiza): Miejsce[] => a.wejscia.filter((m) => !m.strzezony);
 
 describe("egress-surface-parity - obowiazek llm_route (Mirrors #12)", () => {
+    // Jednorazowy skan calego backend/src (odczyt + AST ~200 plikow + analiza
+    // do punktu stalego) - koszt wlasciwy bramki, placony RAZ, nie w kazdym
+    // tescie. Zmierzone 2026-10-20 w vitest przy CPU zajetym w 100% przez inne
+    // procesy: odczyt i parsowanie od 0,2-0,5 s do 14,3 s zaleznie od chwili,
+    // analiza 2 przebiegi 6,8 + 4,6 s; program diagnostyki skladni 0,4-1,5 s
+    // poza vitest, a test, ktory go budowal, 5,6 s w vitest. Limit 60 s zostawia zapas nad ~26 s
+    // zmierzonego najgorszego przypadku i nadal lapie zawieszenie.
+    let zleSkladniowo: string[] = [];
+    beforeAll(() => {
+        zleSkladniowo = bledySkladni(zrodlaDoSkanu());
+        analizaDrzewa();
+    }, 60_000);
+
     it("skan obejmuje CALY backend/src - kontrola pozytywna MIANOWNIKA", () => {
         // Lekcja no-relative-api.test.ts: kontrola pozytywna WZORCA nie wykryje
         // zle zawezonego mianownika - najpierw sprawdz, co skan w ogole objal.
-        const pliki = plikiDoSkanu().map(wzgledna);
+        const pliki = zrodlaDoSkanu().map((z) => z.rel);
         expect(pliki.length).toBeGreaterThan(100);
         for (const katalog of [
             "routes/",
@@ -655,18 +702,15 @@ describe("egress-surface-parity - obowiazek llm_route (Mirrors #12)", () => {
         ).toBe(true);
         // Kazdy plik daje sie sparsowac - plik, ktorego parser nie zrozumial,
         // bylby po cichu pusty dla bramki.
-        const zle = plikiDoSkanu().filter(
-            (f) =>
-                (ts.transpileModule(readFileSync(f, "utf8"), {
-                    fileName: f,
-                    reportDiagnostics: true,
-                }).diagnostics ?? []).length > 0,
-        );
-        expect(zle.map(wzgledna)).toEqual([]);
-        // Limit wiekszy niz domyslne 5 s: test parsuje AST calego backend/src (pierwszy,
-        // nie-cache'owany przebieg). W izolacji ~3,8-4,9 s, w pelnej suicie pod obciazeniem
-        // przekraczal 5 s - zmierzone 2026-10-06. 30 s nadal lapie zawieszenie.
-    }, 30_000);
+        // Kontrola pozytywna detektora skladni: zly plik MUSI zapalic, dobry milczy.
+        expect(
+            bledySkladni([
+                { rel: "fixture-zly.ts", sf: parsuj("export const = ;\n", "fixture-zly.ts") },
+                { rel: "fixture-dobry.ts", sf: parsuj("export const x = 1;\n", "fixture-dobry.ts") },
+            ]),
+        ).toEqual(["fixture-zly.ts"]);
+        expect(zleSkladniowo).toEqual([]);
+    });
 
     it("detektor zapala sie na znanym-zlym i milczy na znanym-dobrym (bramka gotowa dopiero po czerwonym)", () => {
         // --- znane-zle ---
@@ -919,9 +963,9 @@ describe("egress-surface-parity - obowiazek llm_route (Mirrors #12)", () => {
     });
 
     it("zaden plik poza lib/llm/ nie importuje SDK providera", () => {
-        const winne = plikiDoSkanu()
-            .filter((f) => SDK_PROVIDERA_RE.test(readFileSync(f, "utf8")))
-            .map(wzgledna);
+        const winne = zrodlaDoSkanu()
+            .filter((z) => SDK_PROVIDERA_RE.test(z.tekst))
+            .map((z) => z.rel);
         expect(
             winne,
             "Import SDK providera poza lib/llm/ omija cala warstwe routingu " +

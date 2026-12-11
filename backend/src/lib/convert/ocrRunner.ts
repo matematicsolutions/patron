@@ -93,16 +93,76 @@ function readMarkdownFromDir(dir: string): string {
     return parts.join("\n\n");
 }
 
-function spawnCapture(argv: string[]): Promise<{ stdout: string; code: number; stderr: string }> {
+/**
+ * Domyslny limit czasu JEDNEGO wywolania silnika OCR (jedna strona skanu albo
+ * jedno zdjecie). Skan idzie do OCR w trakcie zadania wgrywania (ADR-0019), wiec
+ * silnik, ktory sie nie konczy, trzymal wgrywanie bez konca i bez komunikatu
+ * (DON'T #7). Gesta strona A4 w Tesseract 5.4 to ~15 s na obciazonej maszynie
+ * (pomiar 2026-12-10) - limit ma duzy zapas na slabszy komputer i na wolniejszy
+ * silnik (Chandra). Przekroczenie = proces zabity, strona oflagowana.
+ */
+export const DEFAULT_OCR_TIMEOUT_MS = 180_000;
+
+/** Limit czasu wywolania silnika: env `PATRON_OCR_TIMEOUT_MS` (dodatnia liczba calkowita) albo domyslny. */
+export function ocrTimeoutMs(): number {
+    const raw = process.env.PATRON_OCR_TIMEOUT_MS?.trim();
+    if (raw && /^\d+$/.test(raw)) {
+        const n = Number(raw);
+        if (n > 0) return n;
+    }
+    return DEFAULT_OCR_TIMEOUT_MS;
+}
+
+/** Gorna granica domyslnej liczby stron rozpoznawanych naraz. */
+export const MAX_DEFAULT_OCR_CONCURRENCY = 3;
+
+/**
+ * Ile stron skanu rozpoznawac naraz: env `PATRON_OCR_CONCURRENCY` (1-8) albo
+ * polowa watkow procesora, nie wiecej niz MAX_DEFAULT_OCR_CONCURRENCY i nie mniej
+ * niz 1. Polowa, bo OCR leci w trakcie wgrywania, a mecenas w tym czasie dalej
+ * pracuje w Patronie.
+ */
+export function ocrConcurrency(cpuCount: number = os.cpus().length): number {
+    const raw = process.env.PATRON_OCR_CONCURRENCY?.trim();
+    if (raw && /^\d+$/.test(raw)) {
+        const n = Number(raw);
+        if (n >= 1) return Math.min(n, 8);
+    }
+    return Math.max(1, Math.min(MAX_DEFAULT_OCR_CONCURRENCY, Math.floor(cpuCount / 2)));
+}
+
+function spawnCapture(
+    argv: string[],
+    timeoutMs: number,
+): Promise<{ stdout: string; code: number; stderr: string }> {
     return new Promise((resolve, reject) => {
         const [cmd, ...args] = argv;
         const child = spawn(cmd!, args, { stdio: ["ignore", "pipe", "pipe"] });
         let stdout = "";
         let stderr = "";
+        let settled = false;
+        const finish = (fn: () => void) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            fn();
+        };
+        // Zabicie dotyczy procesu silnika; silnik, ktory sam odpala procesy
+        // potomne (dir-mode), moze je zostawic - Tesseract tego nie robi.
+        const timer = setTimeout(() => {
+            child.kill();
+            finish(() =>
+                reject(
+                    new Error(
+                        `OCR przekroczyl limit czasu ${Math.round(timeoutMs / 1000)} s - proces silnika przerwany`,
+                    ),
+                ),
+            );
+        }, timeoutMs);
         child.stdout.on("data", (d) => (stdout += d.toString()));
         child.stderr.on("data", (d) => (stderr += d.toString()));
-        child.on("error", (e) => reject(e));
-        child.on("close", (code) => resolve({ stdout, code: code ?? -1, stderr }));
+        child.on("error", (e) => finish(() => reject(e)));
+        child.on("close", (code) => finish(() => resolve({ stdout, code: code ?? -1, stderr })));
     });
 }
 
@@ -133,7 +193,7 @@ export async function runOcr(
         const dirMode = usesDirMode(template);
         if (dirMode) fs.mkdirSync(outDir, { recursive: true });
         const argv = buildOcrArgv(template, inputPath, outDir);
-        const { stdout, code, stderr } = await spawnCapture(argv);
+        const { stdout, code, stderr } = await spawnCapture(argv, ocrTimeoutMs());
         if (code !== 0) {
             throw new Error(
                 `OCR zwrocil kod ${code}: ${stderr.slice(0, 500) || "(brak stderr)"}`,

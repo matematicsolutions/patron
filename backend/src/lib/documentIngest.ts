@@ -24,6 +24,7 @@ import {
 } from "./convert";
 import { extractDocxBodyText } from "./docxTrackedChanges";
 import { extractPdfDocument, type PdfExtraction } from "./chat/pdf";
+import { buildStructureTree } from "./structure-tree";
 import { scheduleIndexing } from "./retrieval/index-queue";
 import { appendAuditEvent } from "./audit";
 import {
@@ -35,7 +36,8 @@ import {
 } from "./input-security";
 import { createServerSupabase } from "./supabase";
 import { convertToMarkdown } from "./convert/toMarkdown";
-import { runOcr, isOcrConfigured } from "./convert/ocrRunner";
+import { runOcr, isOcrConfigured, ocrConcurrency } from "./convert/ocrRunner";
+import { rasterizePdfPages } from "./convert/pdfRaster";
 import { logErrorClass } from "./log-error-class";
 
 // ADR-0074: typy bazowe zawsze; obrazy/skany akceptowane tylko gdy OCR (Chandra)
@@ -327,6 +329,11 @@ export async function ingestDocument(
           extractDocxText:
             suffix === "doc" ? extractDocText : extractDocxBodyText,
           ocr: runOcr,
+          // Tesseract nie czyta PDF-ow: skan idzie do OCR jako obrazy stron.
+          rasterizePdf: rasterizePdfPages,
+          // Kilka stron naraz - OCR leci w trakcie wgrywania, wiec czas skanu
+          // wielostronicowego jest czasem oczekiwania mecenasa.
+          ocrConcurrency: ocrConcurrency(),
         },
       );
       scanText = conv.markdown;
@@ -599,56 +606,10 @@ export async function ingestFolder(
   return results;
 }
 
-/**
- * Buduje drzewo struktury dokumentu z JUZ posiadanych danych - bez ponownego
- * otwierania pliku (ADR-0156).
- *
- * PDF: z zakladek, a gdy ich nie ma - lista stron. Dokumenty do 5 stron nie
- * dostaja drzewa (spis tresci dla trzech stron to szum, nie nawigacja).
- * DOCX/DOC: pierwsze 30 niepustych linii tekstu, ktory ekstrakcja juz zwrocila.
- * Obrazy/skany: brak drzewa - tak jak dotad. Wczesniej wychodzilo to przypadkiem
- * (mammoth rzucal na JPEG-u, `catch` dawal null); teraz jest napisane wprost, zeby
- * ta zmiana nie przemycila nowego elementu do UI.
- *
- * Czysta funkcja: zero I/O, zero pdfjs, deterministyczna.
- */
-export function buildStructureTree(
-  fileType: string,
-  pdf: PdfExtraction | null,
-  text: string,
-): unknown[] | null {
-  if (fileType === "pdf") {
-    if (!pdf?.pageCount || pdf.pageCount <= 5) return null;
-    if (pdf.outline?.length) {
-      return pdf.outline.map((item, i) => ({
-        id: `h1-${i}`,
-        title: item.title ?? `Item ${i + 1}`,
-        level: 1,
-        page_number: null,
-        children: [],
-      }));
-    }
-    return Array.from({ length: pdf.pageCount }, (_, i) => ({
-      id: `page-${i + 1}`,
-      title: `Page ${i + 1}`,
-      level: 1,
-      page_number: i + 1,
-      children: [],
-    }));
-  }
-
-  if (fileType !== "docx" && fileType !== "doc") return null;
-
-  const nodes = text
-    .split("\n")
-    .filter((l) => l.trim())
-    .slice(0, 30)
-    .map((line, i) => ({
-      id: `h1-${i}`,
-      title: line.slice(0, 100),
-      level: 1,
-      page_number: null,
-      children: [],
-    }));
-  return nodes.length ? nodes : null;
-}
+// Drzewo struktury mieszka w ./structure-tree (czyste funkcje, uzywane takze
+// przez narzedzie agenta); re-eksport zachowuje dotychczasowe importy.
+export {
+  buildStructureTree,
+  validateStructureTree,
+  type StructureTreeNode,
+} from "./structure-tree";

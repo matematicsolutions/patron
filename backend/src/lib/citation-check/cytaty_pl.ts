@@ -66,6 +66,9 @@ export const KODEKSY: Array<{ id: string; nazwa: string; skroty: string[]; wzorc
   { id: "eli:DU/1997/741", nazwa: "Ustawa o gospodarce nieruchomosciami", skroty: ["ugn"],
     wzorce: [/gospodar\S*\s+nieruchomo\S*/] },
 
+  { id: "eli:DU/1997/483", nazwa: "Konstytucja Rzeczypospolitej Polskiej", skroty: [],
+    wzorce: [/(?<!zmian\S*\s)(?<!zmieniaj\S*\s)(?<!ma[lł]\S*\s)konstytucj\S*(?!\S)(?!\s+(?:3|trzeciego)\s+maja)(?!\s+(?:europejsk|spółdziel|spoldziel|zakon|stowarzysz|fundacj|parti|kości|kosci|związk|zwiazk|marcow|kwietniow|lipcow|prl|usa|stanów|stanow|amerykań|amerykan|niemieck|francusk)\S*)(?!\s+z\s+(?:dnia\s+)?(?:\d{1,2}\s+\S+\s+)?(?:roku\s+)?(?!1997)\d{4})/] },
+
   { id: "eli:DU/1998/1118", nazwa: "Ustawa o emeryturach i rentach z FUS", skroty: [],
     wzorce: [/emerytur\S*\s+i\s+rent\S*\s+z\s+f/] },
   { id: "eli:DU/1998/887", nazwa: "Ustawa o systemie ubezpieczen spolecznych", skroty: [],

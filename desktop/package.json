@@ -1,6 +1,7 @@
 {
   "name": "patron-desktop",
-  "version": "1.4.0",
+  "version": "1.5.0",
+  "author": "MateMatic Solutions",
   "description": "PATRON — Desktop dla Prawnika",
   "main": "main.js",
   "scripts": {
@@ -58,7 +59,8 @@
       "installerLanguages": [
         "pl-PL"
       ],
-      "language": "1045"
+      "language": "1045",
+      "uninstallDisplayName": "${productName}"
     },
     "extraResources": [
       {
