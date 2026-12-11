@@ -142,13 +142,17 @@ const signed = maybeSign(dst);
 
 const { createHash } = require("node:crypto");
 const sha256 = createHash("sha256").update(fs.readFileSync(dst)).digest("hex");
-fs.appendFileSync(
-  path.join(DIST_DIR, "CHECKSUMS.txt"),
-  `${sha256}  PATRON-Setup-Windows${cfg.suffix}.exe\n`,
-  "utf8",
-);
+// Linia TEJ edycji zastepuje poprzednia, zamiast dopisywac sie pod nia: przy
+// przebudowie bez czyszczenia dist/ (11.12.2026, 1.5.0) plik mial 18 linii -
+// pod nowymi sumami wisialy stare sumy tych samych nazw. Inne edycje zostaja.
+const plikSum = path.join(DIST_DIR, "CHECKSUMS.txt");
+const nazwaInst = `PATRON-Setup-Windows${cfg.suffix}.exe`;
+const poprzednie = fs.existsSync(plikSum)
+  ? fs.readFileSync(plikSum, "utf8").split(/\r?\n/).filter((l) => l.trim() && !l.endsWith(`  ${nazwaInst}`))
+  : [];
+fs.writeFileSync(plikSum, [...poprzednie, `${sha256}  ${nazwaInst}`].join("\n") + "\n", "utf8");
 console.log(`\nOK: ${dst}`);
-console.log(`SHA256: ${sha256} (dopisane do dist/CHECKSUMS.txt - opublikuj razem z releasem)`);
+console.log(`SHA256: ${sha256} (zapisane w dist/CHECKSUMS.txt w miejsce poprzedniej sumy tej edycji - opublikuj razem z releasem)`);
 
 // 4. Metadane auto-update per edycja (spec 008): electron-builder generuje
 // latest.yml z ORYGINALNA nazwa artefaktu - patchujemy URL na kanoniczna nazwe
