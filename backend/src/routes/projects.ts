@@ -694,6 +694,11 @@ projectsRouter.delete("/:projectId/folders/:folderId", requireAuth, async (req, 
 
   const access = await checkProjectAccess(projectId, userId, userEmail, db);
   if (!access.ok) return void res.status(404).json({ detail: "Project not found" });
+  // Usuniecie folderu kasuje podfoldery - tylko wlasciciel (upstream 15f65f5).
+  // Zalozenie, zmiana nazwy, przeniesienie folderu i dokumentu zostaja dla
+  // czlonka sprawy: sa odwracalne i sa zwykla praca zespolu nad aktami.
+  // 404, nie 403: czlonkowi nie potwierdzamy niczego ponad to, co juz widzi.
+  if (!access.isOwner) return void res.status(404).json({ detail: "Project not found" });
 
   const folder = await loadProjectFolder(db, projectId, folderId);
   if (!folder) return void res.status(404).json({ detail: "Folder not found" });

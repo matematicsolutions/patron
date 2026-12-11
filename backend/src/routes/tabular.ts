@@ -644,6 +644,24 @@ tabularRouter.patch("/:reviewId", requireAuth, async (req, res) => {
     );
     if (!access.ok)
         return void res.status(404).json({ detail: "Review not found" });
+    // Definicja przegladu (tytul, kolumny, zestaw dokumentow, sprawa) - tylko
+    // wlasciciel (upstream 2a6d9ea, u nas szerzej o columns_config i project_id).
+    // Czlonek sprawy udostepnionej pracuje na przegladzie, ale go nie przebudowuje:
+    // zmiana document_ids kasuje komorki usunietych dokumentow. Nowe pole
+    // definicji dopisane do `updates` dopisz TU i do authz-wlasciciel.test.ts -
+    // inaczej ominie bramke po cichu. clear-cells zostaje dla czlonka: zeruje
+    // tylko wygenerowana tresc (corrected_content czlowieka zostaje).
+    if (
+        (req.body.title != null ||
+            req.body.columns_config != null ||
+            req.body.document_ids != null ||
+            req.body.project_id !== undefined) &&
+        !access.isOwner
+    ) {
+        return void res.status(403).json({
+            detail: "Only the review owner can change review settings",
+        });
+    }
     if (sharedWithUpdate !== undefined) {
         if (!access.isOwner)
             return void res

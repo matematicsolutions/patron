@@ -185,12 +185,26 @@ describe("pakiet dowodowy z wyciagiem nieciaglym (D-01)", () => {
     });
 });
 
-describe("wersja modelu (D-02)", () => {
+describe("wersja modelu (D-02) i wersja Patrona (ADR-0155)", () => {
+    // Zrodlo prawdy wersji: desktop/package.json (ta sama liczba co w ProductVersion
+    // instalatora). Pakiet dowodowy mowi, jakim modelem I jaka wersja aplikacji.
+    const wersjaPatrona = JSON.parse(
+        fs.readFileSync(path.resolve(__dirname, "..", "..", "..", "desktop", "package.json"), "utf8"),
+    ).version as string;
+
     it("model to ten, ktory napisal TE odpowiedz - z jej zdarzenia asystenta", async () => {
         const r1 = await pobierz(msg1);
-        expect(r1.json.model_versions).toEqual({ model: "model-pierwszej-tury", model_source: "chat.message.assistant" });
+        expect(r1.json.model_versions).toEqual({
+            model: "model-pierwszej-tury",
+            model_source: "chat.message.assistant",
+            patron: wersjaPatrona,
+        });
         const r2 = await pobierz(msg2);
-        expect(r2.json.model_versions).toEqual({ model: "model-drugiej-tury", model_source: "chat.message.assistant" });
+        expect(r2.json.model_versions).toEqual({
+            model: "model-drugiej-tury",
+            model_source: "chat.message.assistant",
+            patron: wersjaPatrona,
+        });
     });
 });
 

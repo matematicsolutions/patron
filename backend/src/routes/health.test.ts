@@ -50,6 +50,7 @@ describe("readConsents", () => {
 
 describe("buildStatusPayload", () => {
     const base = {
+        app: { version: "1.5.0", source: "shell" as const, locale: "pl" },
         vectorEnabled: true,
         ocrConfigured: false,
         libreofficeAvailable: false,
@@ -120,5 +121,23 @@ describe("buildHealthPayload", () => {
 
     it("pusty string NIE udaje tozsamosci", () => {
         expect(buildHealthPayload("").instance_id).toBeNull();
+    });
+});
+
+describe("buildStatusPayload - wersja aplikacji (ADR-0155)", () => {
+    it("panel stanu niesie wersje raportowana przez aplikacje i edycje", () => {
+        const p = buildStatusPayload({
+            app: { version: "1.5.0", source: "shell", locale: "it" },
+            vectorEnabled: false,
+            ocrConfigured: false,
+            libreofficeAvailable: false,
+            embedderModel: null,
+            embedderDim: null,
+            apiKeys: null,
+            consents: readConsents(),
+            openrouterConfigured: false,
+            credits: null,
+        });
+        expect(p.app).toEqual({ version: "1.5.0", source: "shell", locale: "it" });
     });
 });

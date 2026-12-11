@@ -7,6 +7,7 @@ import type {
     StreamChatParams,
     StreamChatResult,
 } from "./types";
+import { providerErrorMessage } from "./provider-error";
 
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const MAX_OUTPUT_TOKENS = 16384;
@@ -143,7 +144,7 @@ async function createResponse(params: {
     if (!response.ok) {
         const text = await response.text().catch(() => "");
         const err = new Error(
-            `OpenAI request failed (${response.status}): ${text || response.statusText}`,
+            providerErrorMessage("OpenAI", response.status, response.statusText, text),
         );
         (err as { status?: number }).status = response.status;
         throw err;

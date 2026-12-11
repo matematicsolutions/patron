@@ -238,7 +238,77 @@ function pythonDostepny(): string | null {
 
 const PYTHON = pythonDostepny();
 
-describe.skipIf(PYTHON === null)("weryfikator wiersza polecen (verify.py)", () => {
+/**
+ * Wiele artefaktow, JEDEN interpreter. Kazdy proces Pythona placi start i
+ * import hashlib/json/re - zmierzone 2026-10-20 przy CPU zajetym w 100%:
+ * 0,3-2 s na proces, wiec petla 12-15 wariantow, kazdy we wlasnym procesie,
+ * przekraczala 5 s limitu testu (25 s na 12 wariantow). Prowadnik laduje
+ * verify.py raz i wola jego main() dla kazdego pliku - te sama funkcje, ktora
+ * wola `python verify.py <plik>`. Sama linia `sys.exit(main(sys.argv))` zostaje
+ * pod testami, ktore uruchamiaja verify.py bezposrednio (kody 0 / 1 / 2 / 3).
+ */
+const PROWADNIK_PY = String.raw`
+import importlib.util, io, json, sys, traceback
+
+spec = importlib.util.spec_from_file_location("verify", sys.argv[1])
+verify = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(verify)
+
+wyniki = []
+for plik in sys.argv[2:]:
+    bufor = io.StringIO()
+    stare = (sys.stdout, sys.stderr)
+    sys.stdout = sys.stderr = bufor
+    try:
+        kod = verify.main(["verify.py", plik])
+    except SystemExit as e:
+        kod = e.code
+    except Exception:
+        traceback.print_exc()
+        kod = 1  # jak interpreter: nieobsluzony wyjatek konczy proces kodem 1
+    finally:
+        sys.stdout, sys.stderr = stare
+    # semantyka sys.exit(): None -> 0, liczba -> liczba, cokolwiek innego -> 1
+    if kod is None:
+        kod = 0
+    elif not isinstance(kod, int):
+        kod = 1
+    wyniki.append({"kod": kod, "out": bufor.getvalue()})
+sys.stdout.write(json.dumps(wyniki))
+`;
+
+/**
+ * Limit testow, ktore uruchamiaja Pythona. Kazdy z nich startuje co najmniej
+ * jeden interpreter i tego kosztu nie da sie zbic: zmierzone 2026-10-20 przy
+ * CPU zajetym w 100% przez inne procesy - jeden `python verify.py` 0,3-2 s
+ * (mediana 1,2 s, 12 prob poza vitest), w vitest pojedyncze uruchomienie do
+ * 13,5 s. Domyslne 5 s mierzy wtedy obciazenie maszyny, nie verify.py.
+ * 30 s nadal lapie zawieszenie.
+ */
+const LIMIT_PYTHON = { timeout: 30_000 };
+
+/** Werdykty verify.py dla wielu artefaktow z jednego procesu - kolejnosc jak na wejsciu. */
+function uruchomWiele(
+    katalog: string,
+    sciezkaVerify: string,
+    artefakty: Array<[string, unknown]>,
+): Array<{ kod: number; out: string }> {
+    const prowadnik = join(katalog, "prowadnik.py");
+    writeFileSync(prowadnik, PROWADNIK_PY, "utf8");
+    const pliki = artefakty.map(([nazwa, artefakt]) => {
+        const plik = join(katalog, `${nazwa}.json`);
+        writeFileSync(plik, JSON.stringify(artefakt, null, 2), "utf8");
+        return plik;
+    });
+    const wynik = spawnSync(PYTHON as string, [prowadnik, sciezkaVerify, ...pliki], { encoding: "utf8" });
+    expect(wynik.status, `prowadnik verify.py padl:\n${wynik.stderr}`).toBe(0);
+    const lista = JSON.parse(wynik.stdout) as Array<{ kod: number; out: string }>;
+    // pelny mianownik: pusta albo krotsza lista nie moze przejsc jako "zgodnosc"
+    expect(lista).toHaveLength(pliki.length);
+    return lista;
+}
+
+describe.skipIf(PYTHON === null)("weryfikator wiersza polecen (verify.py)", LIMIT_PYTHON, () => {
     const katalog = mkdtempSync(join(tmpdir(), "patron-verify-"));
     const sciezkaVerify = join(katalog, "verify.py");
     writeFileSync(sciezkaVerify, VERIFIER_PY, "utf8");
@@ -290,11 +360,15 @@ describe.skipIf(PYTHON === null)("weryfikator wiersza polecen (verify.py)", () =
         (zepsutyPack.event.payload_masked as { total: number }).total = 77;
         warianty.push(["zepsuty-pack", zepsutyPack]);
 
-        for (const [nazwa, artefakt] of warianty) {
+        const zPythona = uruchomWiele(
+            katalog,
+            sciezkaVerify,
+            warianty.map(([nazwa, artefakt]) => [`zgodnosc-${nazwa}`, artefakt]),
+        );
+        warianty.forEach(([nazwa, artefakt], i) => {
             const zHtml = rdzen.zweryfikuj(artefakt).ok;
-            const zPythona = uruchom(artefakt, `zgodnosc-${nazwa}`) === 0;
-            expect(zPythona, `rozjazd werdyktow dla ${nazwa}`).toBe(zHtml);
-        }
+            expect(zPythona[i].kod === 0, `rozjazd werdyktow dla ${nazwa}\n${zPythona[i].out}`).toBe(zHtml);
+        });
     });
 });
 
@@ -557,7 +631,7 @@ describe("wyciag nieciagly i hash z tresci (audyt 2026-09, D-01 / C-04)", () => 
         expect(krok?.opis).toContain("3 luk");
     });
 
-    describe.skipIf(PYTHON === null)("verify.py", () => {
+    describe.skipIf(PYTHON === null)("verify.py", LIMIT_PYTHON, () => {
         const katalog = mkdtempSync(join(tmpdir(), "patron-verify-d01-"));
         const sciezkaVerify = join(katalog, "verify.py");
         writeFileSync(sciezkaVerify, VERIFIER_PY, "utf8");
@@ -570,10 +644,12 @@ describe("wyciag nieciagly i hash z tresci (audyt 2026-09, D-01 / C-04)", () => 
         }
 
         it("ten sam werdykt co produkcja i HTML na kazdym wariancie", () => {
-            for (const { nazwa, dok, oczekiwany } of warianty()) {
-                const { kod, out } = uruchom(dok, nazwa);
+            const lista = warianty();
+            const wyniki = uruchomWiele(katalog, sciezkaVerify, lista.map((w) => [w.nazwa, w.dok]));
+            lista.forEach(({ nazwa, oczekiwany }, i) => {
+                const { kod, out } = wyniki[i];
                 expect(kod, `verify.py: ${nazwa}\n${out}`).toBe(oczekiwany ? 0 : 1);
-            }
+            });
         });
 
         it("zdrowy wyciag nieciagly: kod 0 i jawna informacja o lukach", () => {
@@ -923,7 +999,7 @@ describe("zerwanie z mocy prawa w artefakcie (ADR-0164, decyzja 2026-10-06)", ()
         }
     });
 
-    describe.skipIf(PYTHON === null)("verify.py", () => {
+    describe.skipIf(PYTHON === null)("verify.py", LIMIT_PYTHON, () => {
         const katalog = mkdtempSync(join(tmpdir(), "patron-verify-lb-"));
         const sciezkaVerify = join(katalog, "verify.py");
         writeFileSync(sciezkaVerify, VERIFIER_PY, "utf8");
@@ -936,10 +1012,12 @@ describe("zerwanie z mocy prawa w artefakcie (ADR-0164, decyzja 2026-10-06)", ()
         }
 
         it("ten sam trojstan co produkcja i HTML (kody 0 / 3 / 1)", () => {
-            for (const { nazwa, dok, oczekiwany } of wariantyZerwania()) {
-                const { kod, out } = uruchom(dok, nazwa);
+            const lista = wariantyZerwania();
+            const wyniki = uruchomWiele(katalog, sciezkaVerify, lista.map((w) => [w.nazwa, w.dok]));
+            lista.forEach(({ nazwa, oczekiwany }, i) => {
+                const { kod, out } = wyniki[i];
                 expect(KOD_PY[kod], `verify.py: ${nazwa} (kod ${kod})\n${out}`).toBe(oczekiwany);
-            }
+            });
         });
 
         it("wazne zerwanie: kod 3 i werdykt slowami", () => {

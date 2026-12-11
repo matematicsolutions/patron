@@ -20,6 +20,26 @@ Nota dla kancelarii: [docs/NOTA_WYDANIA_2026-12.md](docs/NOTA_WYDANIA_2026-12.md
   dotyczy glownie trybu serwerowego. Zmiana obejmuje wylacznie rodzine pakietow Next
   (`next`, `@next/*`, `eslint-config-next`) w tej samej linii 16.4; zaden inny pakiet w lockfile
   nie zmienil wersji. Po zmianie `npm audit` nie zglasza podatnosci dla `next`.
+- **Sprawa udostepniona: czlonek nie przebudowuje juz sprawy wlasciciela.** Dwie poprawki
+  uprawnien z projektu bazowego (mike 15f65f5, 2a6d9ea), przeniesione dopiero teraz. Osoba, ktorej
+  sprawe udostepniono (`shared_with`), mogla usunac folder w projekcie (`DELETE
+  /projects/:id/folders/:folderId`) oraz zmienic tytul, kolumny, zestaw dokumentow albo sprawe
+  przegladu tabelarycznego (`PATCH /tabular-review/:id`) - a zmiana zestawu dokumentow kasuje
+  komorki usunietych dokumentow. Teraz usuwanie folderu jest tylko dla wlasciciela (404, jak dla
+  sprawy cudzej), a definicje przegladu zmienia tylko wlasciciel (403); u nas bramka obejmuje
+  tez `columns_config` i `project_id`. Granica: tylko wlasciciel moze to, co nieodwracalnie
+  niszczy strukture albo definicje sprawy. Zalozenie, zmiana nazwy i przeniesienie folderu lub
+  dokumentu oraz wyczyszczenie komorek do ponownego wygenerowania (`clear-cells`, poprawki
+  czlowieka zostaja) pozostaja dla czlonka. Desktop ma jednego uzytkownika, wiec dotyczy to glownie
+  trybu serwerowego. Test: `backend/src/routes/authz-wlasciciel.test.ts` (5 przypadkow czerwonych
+  przed poprawka, obok kontrole pozytywne dla wlasciciela).
+- **Blad dostawcy modelu w czacie bez surowej odpowiedzi.** `openai.ts` i `openrouter.ts` wkladaly
+  do komunikatu bledu surowe cialo odpowiedzi dostawcy, a czat pokazywal z niego 240 znakow -
+  w tym zamaskowany fragment klucza (OpenAI przy 401) albo `error.metadata` z fragmentem
+  zgloszonego wejscia (moderacja OpenRouter). Teraz bierzemy tylko `error.message`, maskujemy
+  wzorce kluczy i tniemy do 160 znakow; cialo nie-JSON zostaje samym statusem. Realny powod
+  (brak klucza, nieznany model, limit) pozostaje widoczny. Nowe: `backend/src/lib/llm/provider-error.ts`
+  z testem (po wylaczeniu maskowania 4 z 9 testow czerwone).
 
 ### Dodane
 
@@ -40,6 +60,22 @@ Nota dla kancelarii: [docs/NOTA_WYDANIA_2026-12.md](docs/NOTA_WYDANIA_2026-12.md
 
 ### Naprawione
 
+- **Wersje raportuje aplikacja (ADR-0155).** Backend i frontend niosly w `package.json` wersje
+  `1.3.0` przez dwa wydania, a jedynym zrodlem wersji dla kancelarii byl Panel sterowania, czyli
+  wpis instalatora w rejestrze Windows, ktory potrafi zostac nieprzepisany po aktualizacji. Teraz
+  powloka podaje backendowi `PATRON_APP_VERSION`, `GET /api/status` niesie
+  `app: { version, source, locale }`, a pakiet dowodowy deliverable wypelnia pole
+  `model_versions.patron` (dotad puste). Wpis deinstalacji przestaje niesc wersje w nazwie i
+  dostaje wydawce. Test `backend/src/lib/app-version.test.ts` porownuje wersje backendu, frontendu
+  i raportowana z `desktop/package.json` - byl czerwony na `1.3.0`. Nie weszly: skrypt bramki
+  wersji w budowaniu instalatorow i edycja w nazwie wpisu (opis w ADR-0155).
+- **Historia czatu gubila workflow uzyty w pytaniu.** `routes/chat.ts` i `routes/projectChat.ts`
+  zapisuja `workflow` na wiadomosci uzytkownika, ale tabela `chat_messages` nie miala tej kolumny
+  (upstream cfdcda6). Na desktopie warstwa SQLite po cichu odrzucala pole, w trybie serwerowym
+  insert padal i znikalo cale pytanie. Kolumna doszla w `schema.sqlite.ts`, w upgradzie
+  istniejacych baz (`ensureSchemaUpgrades`), w `schema.sql` i w migracji Postgres
+  `026_chat_messages_workflow.sql`. Test: `backend/src/lib/db/chat-messages-workflow.test.ts`
+  (swieza baza i baza z 1.4.0; oba czerwone przed poprawka).
 - **OCR zeskanowanych PDF-ow nie dzialal.** Sciezka skanu (PDF bez warstwy tekstu) wysylala do
   zbundlowanego Tesseracta caly plik PDF, a Tesseract PDF-ow nie czyta: konczyl sie bledem
   "Pdf reading is not supported" i kodem 1 (pomiar na Tesseract 5.4.0), ingest lapal wyjatek i
@@ -147,6 +183,11 @@ Nota dla kancelarii: [docs/NOTA_WYDANIA_2026-12.md](docs/NOTA_WYDANIA_2026-12.md
   wycisza. W historii juz opublikowanej trafienia sa liczone jawnie i nie blokuja (jak
   `denied_path`); nowy commit z taka trescia blokuje push i CI. Kontrola pozytywna: 11 testow
   w `publication_gate_selftest.py`.
+- **Testy i e2e mniej podatne na przeciazona maszyne.** `audit-verifier-assets.test.ts`
+  uruchamial osobny interpreter Pythona na kazdy wariant (do 15 po kolei) - prowadnik laduje
+  `verify.py` raz, a bloki Pythona maja limit 30 s; `egress-surface-parity.test.ts` czyta drzewo
+  `backend/src` raz zamiast trzech. `desktop/scripts/e2e-smoke.cjs` kasuje swoj profil tymczasowy
+  po przebiegu zakonczonym PASS (po porazce profil zostaje do diagnozy).
 
 ## [1.4.0] - 2026-10-10
 

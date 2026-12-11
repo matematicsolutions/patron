@@ -6,7 +6,7 @@ Wydanie z grudnia 2026 r. Treść dla kancelarii przed aktualizacją.
 
 Patron od wersji 1.1 sam pobierze aktualizację i zapyta, czy zainstalować ją od razu, czy przy zamknięciu programu. W trakcie pracy nad sprawą nie uruchomi się ponownie bez Twojej zgody. Jeśli masz wersję 1.0, pobierz instalator 1.5.0 ze strony https://github.com/matematicsolutions/patron/releases/latest i zainstaluj go na obecną wersję. Ręcznie robisz to tylko ten jeden raz.
 
-Sprawy, dokumenty, czaty, pamięć asystenta i zapisane klucze API zostają na miejscu. Ta wersja nie zmienia bazy danych ani dziennika audytu.
+Sprawy, dokumenty, czaty, pamięć asystenta i zapisane klucze API zostają na miejscu. Przy pierwszym uruchomieniu Patron dopisze w bazie jedną kolumnę do historii czatów; istniejących danych nie zmienia. Dziennik audytu zostaje bez zmian.
 
 ## Co się zmieni w Twojej pracy
 
@@ -29,6 +29,10 @@ Przy długim dokumencie z zakładkami (np. tekst jednolity ustawy) asystent moż
 - W wersji 1.4.0 asystent w czacie nie potrafił odczytać żadnego dokumentu PDF: na prośbę o przeczytanie pliku odpowiadał, że dokumentu nie da się odczytać. Wgrane dokumenty i ich indeks były w porządku, zawodziło samo czytanie pliku przez asystenta. Teraz odczyt działa.
 - Weryfikacja cytatów nie odrzuca już prawdziwego cytatu tylko dlatego, że w źródle wyraz przeniesiono do następnej linii z łącznikiem („biało-/czerwona”, nazwisko dwuczłonowe) albo że źródło zawiera niewidoczne znaki typowe dla justowanych PDF-ów. Taki cytat dostaje teraz zieloną ocenę zamiast ostrzeżenia.
 - Asystent w jednej odpowiedzi często wykonuje kilka czynności, na przykład czyta dwa dokumenty i przeszukuje trzeci. Gdy źle zapisze polecenie dla jednej z nich, ta jedna kończy się komunikatem błędu, zamiast wykonać się po cichu bez wskazanych przez niego ustawień. Pozostałe czynności wykonują się normalnie.
+- Historia czatu pamięta, który workflow wybrano przy pytaniu. Do tej pory ta informacja znikała po ponownym otwarciu wątku.
+- Gdy dostawca modelu zwróci błąd (na przykład zły klucz albo wyczerpany limit), czat pokazuje krótki powód. Nie pokazuje już fragmentów surowej odpowiedzi dostawcy, w których mógł się znaleźć zamaskowany fragment klucza API.
+- Pakiet dowodowy dokumentu podaje teraz także wersję Patrona, którą dokument powstał. Odpowiedź na pytanie „jaką wersją programu to zrobiono” jest w samym pakiecie, a nie w ustawieniach Windows, które potrafią pokazywać wersję sprzed aktualizacji.
+- Dotyczy kancelarii, w których Patron działa na serwerze i sprawy są udostępniane współpracownikom: osoba, której udostępniono sprawę, nie może już usunąć w niej folderu ani zmienić ustawień przeglądu tabelarycznego założonego przez kogoś innego (tytułu, kolumn, listy dokumentów). Pracuje na sprawie tak jak dotąd.
 - Zaktualizowaliśmy Next.js, składnik, na którym działa okno Patrona. W poprzedniej wersji tego składnika ujawniono dwie krytyczne podatności: przy określonych ustawieniach pozwalały komuś z zewnątrz uruchomić własny kod bez logowania. Patron z tych ustawień nie korzysta, a w wersji na komputer okno jest dostępne tylko z tego samego komputera, więc z sieci kancelarii nie da się do niego dotrzeć. Aktualizujemy mimo to, bo wersja ze znanymi podatnościami nie powinna trafiać do kancelarii.
 
 ## Czego Patron nadal nie gwarantuje

@@ -15,6 +15,7 @@ import { requireAuth, requireAdmin } from "../middleware/auth";
 import { createServerSupabase, isSqliteBackend } from "../lib/supabase";
 import { isVecEnabled, getDb } from "../lib/db/sqlite-connection";
 import { isOcrConfigured } from "../lib/convert/ocrRunner";
+import { appVersionReport, type AppVersionReport } from "../lib/app-version";
 import { isLibreOfficeAvailable } from "../lib/convert";
 import { getUserApiKeyStatus } from "../lib/userApiKeys";
 import { getOpenRouterCredits } from "../lib/llm/openrouter";
@@ -47,6 +48,8 @@ export function readConsents(): SystemConsents {
 
 /** Skladniki migawki stanu (wejscie czyste, bez I/O). */
 export interface StatusParts {
+  /** Wersja powloki + skad wzieta + edycja jezykowa instalacji (ADR-0155). */
+  app: AppVersionReport & { locale: string | null };
   vectorEnabled: boolean;
   ocrConfigured: boolean;
   libreofficeAvailable: boolean;
@@ -66,6 +69,13 @@ export interface StatusParts {
 export function buildStatusPayload(p: StatusParts) {
   return {
     ok: true,
+    // Wersja RAPORTOWANA PRZEZ APLIKACJE (ADR-0155), nie z Panelu sterowania:
+    // wpis deinstalacji w rejestrze Windows pisze instalator NSIS i potrafi po
+    // podniesieniu wersji zostac nieprzepisany. Stad kancelaria bierze odpowiedz
+    // na pytanie z rejestru czynnosci przetwarzania (RODO art. 30) i z
+    // record-keepingu (AI Act art. 12). `locale` obok, bo dziewiec edycji dzieli
+    // jeden wpis deinstalacji i Panel sterowania nie powie, ktora jest zainstalowana.
+    app: p.app,
     vector: { enabled: p.vectorEnabled },
     ocr: { configured: p.ocrConfigured },
     // Ten sam ksztalt co `ocr` i z tego samego powodu: LibreOffice jest
@@ -116,6 +126,7 @@ healthRouter.get("/", requireAuth, requireAdmin, async (_req, res) => {
 
   res.json(
     buildStatusPayload({
+      app: { ...appVersionReport(), locale: process.env.PATRON_LOCALE ?? null },
       vectorEnabled: isVecEnabled(),
       ocrConfigured: isOcrConfigured(),
       libreofficeAvailable: isLibreOfficeAvailable(),
