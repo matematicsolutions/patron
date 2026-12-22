@@ -7,9 +7,11 @@ See LICENSE for full text.
 
 This product is a fork of the **Mike** legal document assistant.
 
-  Mike - https://github.com/willchen96/mike
+  Mike - https://github.com/open-legal-products/mike
+  (at the time of the fork: https://github.com/willchen96/mike)
   Copyright (c) 2025 Will Chen and contributors
-  Licensed under GNU Affero General Public License v3.0 (AGPL-3.0)
+  Licensed, at the time of the fork, under GNU Affero General Public
+  License v3.0 (AGPL-3.0)
 
 Patron keeps the full upstream history, so commits by Mike's contributors are
 part of this repository. Beyond Will Chen, the pre-fork history includes work by
@@ -27,18 +29,18 @@ The fork dates from 2026-05-19. Significant additions in Patron:
     all MIT-licensed, separate repositories)
   - Hash-chain audit trail with a Merkle root (AI Act art. 12), exportable
     with its own verifier
-  - Constitution AI v1.7.2 and Implementation Playbook (governance/)
+  - Constitution AI and Implementation Playbook (governance/)
   - Modular chat layer (lib/chat/* - from monolithic chatTools.ts)
-  - Vitest test suite (1444 passing across 106 files, measured 2026-08-18)
+  - Vitest test suite
   - Nine installer editions from one code line (PL, EN, US, GB, BR, IT,
     DE, ES, FR) with auto-update channels per edition
   - Docker compose deployment + multi-stage Dockerfiles
   - LibreOffice in-container support for .docx to .pdf
 
-The upstream Mike repository (https://github.com/willchen96/mike) is
-licensed under AGPL-3.0. Patron's shell is therefore distributed under
-AGPL-3.0 as a derivative work, and files derived from Mike remain under
-AGPL-3.0. See LICENSE for full text.
+Mike was licensed under AGPL-3.0 when Patron forked it, and Patron's shell is
+distributed under AGPL-3.0 as a derivative work. Upstream changed its license
+to MIT on 2026-12-03. Patron did not: the shell, including files derived from
+Mike, remains under AGPL-3.0. See LICENSE for full text.
 
 Why AGPL-3.0?
 -------------

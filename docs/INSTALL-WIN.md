@@ -94,8 +94,8 @@ Every interaction is recorded in a tamper-evident, hash-chained audit trail
 ## License
 
 PATRON's shell (`backend/`, `frontend/`, `governance/`, `deploy/`) is
-**AGPL-3.0-only**; the 6 MCP connectors are **MIT** (separate repositories).
-PATRON is a fork of [Mike](https://github.com/willchen96/mike) (AGPL-3.0). See
+**AGPL-3.0-only**; the 7 Polish and EU MCP connectors are **MIT** (separate repositories).
+PATRON is a fork of [Mike](https://github.com/open-legal-products/mike), taken while Mike was AGPL-3.0. See
 [`NOTICE`](../NOTICE) and [`ADR-0002`](../governance/adr/0002-dual-license-agpl-shell-mit-connectors.md).
 
 *MateMatic Solutions — PATRON, a local AI assistant for Polish law firms.*

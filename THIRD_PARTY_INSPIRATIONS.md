@@ -159,7 +159,8 @@ ponowny check czy v0.5+ ma cokolwiek bezposrednio uzytecznego dla PL.
 
 ## willchen96/mike (AGPL-3.0 - baza forka)
 
-**Repo**: https://github.com/willchen96/mike (original)
+**Repo**: https://github.com/open-legal-products/mike (w chwili forka: https://github.com/willchen96/mike)
+**Upstream dzis**: od 2026-12-03 na licencji MIT; Patron zostaje na AGPL-3.0
 **Licencja**: AGPL-3.0-only (forensic 2026-06-15: plik LICENSE = GNU AGPL v3
 + backend/package.json i frontend/package.json = "AGPL-3.0-only"; ZERO sladu
 MIT w drzewie - jedyne "MIT" to licencje zaleznosci npm w package-lock.json)

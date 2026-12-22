@@ -28,8 +28,8 @@ For email contact (if GitHub reporting is unavailable):
 ## In-scope
 
 - Patron shell (`patron` repo): backend, frontend, governance docs.
-- All 6 MCP connectors (`mcp-saos`, `mcp-nsa`, `mcp-isap`, `mcp-krs`,
-  `mcp-eu-sparql`, `mcp-eu-compliance`).
+- The 7 Polish and EU MCP connectors (`mcp-saos`, `mcp-nsa`, `mcp-isap`, `mcp-krs`,
+  `mcp-eureka`, `mcp-eu-sparql`, `mcp-eu-compliance`).
 - Deployment artifacts (`Dockerfile`, `docker-compose.yml`, `bundle-mcp.cjs`).
 
 ## Out-of-scope
@@ -44,39 +44,24 @@ For email contact (if GitHub reporting is unavailable):
   Patron codepath. Reporting tools like Snyk / Dependabot occasionally
   flag transitive deps that we don't actually call.
 
-## PII Pseudonymization Layer (Faza 4.5, status: skeleton)
+## PII pseudonymization layer
 
-Patron is growing a **pre-LLM PII pseudonymization layer** that
-substitutes Polish identifiers (PESEL, NIP, REGON, KRS) plus names
-and organization names with deterministic tokens (`[PERSON_1]`,
-`[PESEL_1]`, `[ORG_2]`) **before** the prompt leaves the law firm's
-perimeter, then reverses the substitution on the LLM response. The
-mapping table never leaves the firm's Postgres.
+Before a chat request goes to a cloud model, Patron replaces personal data with tokens
+(`[PERSON_1]`, `[PESEL_1]`, `[ORG_2]`) and restores the originals in the answer. It covers Polish
+identifiers (PESEL, NIP, REGON, KRS), names, organization names, addresses, e-mail addresses and
+phone numbers. The token map is kept in memory for the request and is never sent to the provider.
+Code: `backend/src/lib/pseudonim/`.
 
-**Current status (2026-05-20)**: skeleton in `backend/src/lib/pseudonim/`
-(7 files, 24 Vitest cases green). NOT wired into
-`streamChatWithTools` yet - that's an architectural decision pending
-the Owner's sign-off (Postgres vs Redis backing store, SSE streaming
-compatibility, latency budget +200-400ms per request).
+**Masking lowers the risk; it does not remove it.** Some names and companies slip through, bank
+account numbers and phone numbers without +48 are not masked, and a misspelled PESEL (for example
+from a scan) can pass. That is why privileged matters are limited to a local model by default
+([Constitution](governance/CONSTITUTION.md) Art. 5). A bypass of that block is in scope and critical.
 
-**Rationale**: Constitution Art. 1 (data locality), Art. 5 (legal
-professional privilege), and Art. 7 (data minimization, GDPR art. 5.1.c)
-move from *configuration-based* (switch to Ollama if you care about
-leaks) to *technical-mechanism-based* (pseudonymization default-on,
-regardless of which cloud LLM the firm picks).
-
-**Reference**:
-[ADR-0003](governance/adr/0003-pseudonimizacja-pii-pre-llm.md) -
-includes the 6-week migration plan from skeleton to default-on for
-pilot firms, the rejected alternatives (Hey Jude as docker service /
-from-scratch implementation), and the risk register (false-positive
-detection = PII leak, mapping table = same retention class as
-audit_log).
+**Decision records**: [ADR-0003](governance/adr/0003-pseudonimizacja-pii-pre-llm.md) (the design) and
+[ADR-0067](governance/adr/0067-governance-routingu-llm-data-residency.md) (wiring into chat).
 
 **Cherry-picked from**: [sure-scale/hey-jude](https://github.com/sure-scale/hey-jude)
-(AGPL-3.0). Skeleton inherits AGPL-3.0 from `patron`. Future fork
-`matematicsolutions/pseudonim-pl` will keep AGPL-3.0 (Hey Jude's
-network copyleft is preserved, not relicensed to MIT).
+(AGPL-3.0). The module stays under AGPL-3.0.
 
 ## Known acceptable risks
 
@@ -84,25 +69,24 @@ network copyleft is preserved, not relicensed to MIT).
 |---|---|---|
 | CBOSA cert chain not in default trust store | `mcp-nsa` uses `rejectUnauthorized: false` for `orzeczenia.nsa.gov.pl` only | Public judgments data, no PII transit, MITM risk negligible vs reach |
 | CSP disabled in helmet | Headers `Permissions-Policy`, `Referrer-Policy`, HSTS still active | CSP tuning for Supabase + MinIO + chat streaming requires per-deployment work; targeted Phase 4.4 follow-up |
-| `@anthropic-ai/sdk` < 0.91.1 local FS perms (GHSA-p7fg-763f-g4gf) | Patron does not use Anthropic SDK Memory Tool | Major bump 0.90 → 0.97 scheduled for Phase 4.4 follow-up |
 | Input-security open-mode globalny (ADR-0105, `PATRON_INPUT_SECURITY_ENFORCE` default OFF) | Desktop single-user: własne skany kancelarii nie trafiają do kwarantanny (statek w porcie) | Akceptowalne na desktopie. **PRZED wdrożeniem serwerowym / multi-tenant** ustawić enforce ON per-mode (`!isSqliteBackend()` → ON) — rezerwacja ADR-0105 niezmaterializowana; audyt Fable5 2026-06-11 oś 2 (D4) |
 
 ## Supported versions
 
 | Version | Supported |
 |---|---|
-| 1.x (Konstytucja AI v1.0 / v1.1) | ✅ |
-| pre-fork (Mike upstream) | ❌ - report to https://github.com/willchen96/mike |
+| 1.x | ✅ - fixes ship in the latest release |
+| pre-fork (Mike upstream) | ❌ - report to https://github.com/open-legal-products/mike |
 
 ## How we run security
 
-- **Static**: `npm audit` w CI (planowane Phase 4.4 follow-up).
-- **Tests**: 18 testów audit chain w `lib/audit.test.ts` (4 attack scenarios).
-- **Reviews**: Każdy PR przeglądany przez przynajmniej jedną osobę,
-  PR-y zmieniające `lib/audit.ts`, `lib/mcp/*`, `routes/*` wymagają
-  podwójnej akceptacji.
-- **Constitution**: Łamanie zasady z `governance/CONSTITUTION.md`
-  wymaga ADR i bump wersji konstytucji (MAJOR/MINOR).
+- **Static analysis**: CodeQL; Dependabot watches dependencies.
+- **Tests**: CI runs the backend and frontend suites, and a separate audit chain self-test
+  (21 tests, 4 attack scenarios) whose count is pinned, so a skipped test fails the build.
+- **Leak scan**: the publication gate checks changes for personal data and secrets, and scans the
+  full git history once a week.
+- **Constitution**: breaking a rule from `governance/CONSTITUTION.md` requires an ADR and a new
+  version of the Constitution.
 
 ## Hardening checklist dla operatorów kancelarii
 

@@ -1,7 +1,7 @@
 # Patron
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](./LICENSE)
-[![Tests](https://img.shields.io/badge/tests-1471_backend_%2B_86_frontend-brightgreen)](./backend)
+[![CI](https://github.com/matematicsolutions/patron/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/matematicsolutions/patron/actions/workflows/ci.yml)
 [![Audit trail](https://img.shields.io/badge/audit_trail-hash--chained-orange)](https://matematicsolutions.com/en/patron/audit-trail)
 [![RODO](https://img.shields.io/badge/RODO-art._5%2F25%2F30%2F32-orange)](./governance/CONSTITUTION.md)
 [![Local-first](https://img.shields.io/badge/storage-local--first-success)](https://matematicsolutions.com/en/where-your-data-is)
@@ -13,16 +13,17 @@
 > (SAOS / NSA / ISAP / KRS / EUREKA / EUR-Lex / EU-Compliance), a hash-chained audit trail,
 > bring-your-own-model (a local Ollama model, or Gemini / Claude / OpenRouter with your own key). A server mode (Postgres + MinIO) remains available as an alternative.
 
-Patron is a fork of [Mike](https://github.com/willchen96/mike) (a document-centric
-legal assistant, **AGPL-3.0**). The Patron shell inherits AGPL-3.0 as a derivative
-work. It adds Polish localization, a Polish legal stack, and the compliance
+Patron is a fork of [Mike](https://github.com/open-legal-products/mike), a document-centric
+legal assistant. We forked it in May 2026, when Mike was **AGPL-3.0**, and the Patron shell
+stays AGPL-3.0. It adds Polish localization, a Polish legal stack, and the compliance
 requirements a law firm needs. The full rules live in
 [governance/CONSTITUTION.md](./governance/CONSTITUTION.md).
 
 ## What Patron does
 
-Everything below ran end-to-end on 2026-08-23 against a real model on synthetic contract fixtures
-(`npm run smoke:surfaces`, `smoke:desktop`, packaged app `e2e:smoke`); nothing here is a roadmap item.
+Nothing here is a roadmap item. Before the 1.5.0 release (2026-12-11) we ran `npm run smoke:surfaces`
+with a real model on synthetic contract fixtures, and `npm run e2e:smoke` on the packaged app of all
+nine editions.
 
 - **Chat over the case files** with a colour badge next to every citation from your own documents:
   green (verbatim), yellow (paraphrase), red (the source does not support the claim). A local
@@ -33,6 +34,10 @@ Everything below ran end-to-end on 2026-08-23 against a real model on synthetic 
   the European Legislation Identifier. On top of that an offline EU compliance corpus (GDPR, AI Act,
   DORA, NIS2, eIDAS 2.0, CRA) that works without internet. Connector answers carry source, signature or
   identifier, date and URL (measured on SAOS and EUREKA; the same MCS contract applies to the rest).
+- **Scanned PDFs** - a paper document scanned without a text layer is recognised page by page on your
+  computer, so you can search it, ask about it in the chat and get the page number back. Files that mix
+  text pages with scanned ones work too. A page the engine could not read is marked for checking
+  against the original.
 - **A table from a batch of contracts** (Tabular Review): you define the columns as questions,
   Patron fills one cell per document with the answer, a quote from the source page and a
   confidence flag (green / yellow / red / grey).
@@ -52,9 +57,13 @@ Everything below ran end-to-end on 2026-08-23 against a real model on synthetic 
   any cloud model ([known gaps](#what-patron-is-not-for)), and an egress guard checks every outbound call against the case's classification.
 - **Bring your own model** - a local Ollama model, or Gemini, Claude or OpenRouter with your own key,
   chosen in settings or per conversation. With a local model the conversation stays on the machine.
-  With a cloud model the request goes to that provider with names and identifiers masked; in the
-  desktop app, choosing a cloud model is the operator's consent, and each such call is recorded in
-  the audit trail (ADR-0101).
+  With a cloud model the request goes to that provider with names and identifiers masked, and the
+  audit trail records each such call.
+- **Privileged matters stay on a local model until you decide otherwise** - every new matter starts
+  as privileged, and Patron blocks cloud models for it. You can allow them for that one matter in its
+  settings, and the audit trail records the consent
+  ([Constitution](./governance/CONSTITUTION.md) Art. 5). In a chat outside any matter, or in a matter
+  you have reclassified as not privileged, picking a cloud model is enough.
 - **9 installer editions** from one code line: PL, EN (EU-first), US, GB, BR, IT, DE, ES, FR - each
   with its home jurisdiction connector on by default. Downloads: [matematicsolutions.com/pobierz](https://matematicsolutions.com/pobierz).
 
@@ -72,8 +81,11 @@ it is better to read them here than to find out in the middle of a case.
   source stays with the lawyer.
 - **Guaranteed anonymisation.** Detectors mask names, companies and identifiers before a cloud model, but
   some forms slip through - for example a bare surname in a later message, with no first name
-  or role next to it. For files
+  or role next to it. Bank account numbers and phone numbers written without +48 are not masked. For files
   under professional secrecy we recommend a local model: then nothing leaves the machine.
+- **Quoting a scan without checking it.** Text recognition makes mistakes, more of them on poor
+  copies, handwriting, stamps and tables. Compare the passage with the original before it goes into
+  a pleading.
 - **Legacy `.doc` without LibreOffice.** PDF and DOCX work on their own. Older binary `.doc`
   files need LibreOffice, and without it Patron refuses them out loud instead of storing an
   empty file.
@@ -140,9 +152,9 @@ The short version:
 
 ```bash
 # 1. Clone the 8 repos (patron + 7 mcp-*)
-git clone matematicsolutions/patron && cd patron
+git clone https://github.com/matematicsolutions/patron.git && cd patron
 for d in mcp-saos mcp-nsa mcp-isap mcp-krs mcp-eureka mcp-eu-sparql mcp-eu-compliance; do
-  (cd .. && git clone matematicsolutions/$d && cd $d && npm install && npm run build)
+  (cd .. && git clone https://github.com/matematicsolutions/$d.git && cd $d && npm install && npm run build)
 done
 
 # 2. Bundle MCP into the backend image
@@ -166,14 +178,15 @@ This requires a separately provisioned Supabase + MinIO (a separate stack). See 
   and professional ethics. Art. 5 covers input-document control.
 - [**Implementation Playbook**](./governance/IMPLEMENTATION_PLAYBOOK.md) -
   a 6-8 week step-by-step rollout with a RACI matrix.
-- [**ADRs**](./governance/adr/) - Architecture Decision Records (0001-0145),
+- [**ADRs**](./governance/adr/) - Architecture Decision Records,
   including [0001 hash-chain](./governance/adr/0001-hash-chain-audit-trail.md),
   [0002 dual-license](./governance/adr/0002-dual-license-agpl-shell-mit-connectors.md),
   [0019 input-document scan](./governance/adr/0019-input-document-security-pipeline-pl.md),
   [0020 wiring into ingest](./governance/adr/0020-wpiecie-input-security-w-ingest.md).
 
-The firm reads and signs the **Constitution v1.7.2** before deployment
-(the signature section is at the end of the file).
+The firm reads and signs the **Constitution** before deployment (the signature section is at the
+end of the file). A firm that signed v1.7.2 needs to sign again: v1.8.0 changes Art. 5 (cloud models
+for privileged matters) and Art. 6 (approval cards).
 
 ## Open standard - MCS v0.1
 
@@ -189,14 +202,15 @@ connector that satisfies MCS plugs into the citation-verification layer with no 
 The stack is **dual-licensed** (see [ADR-0002](./governance/adr/0002-dual-license-agpl-shell-mit-connectors.md)):
 
 - `patron` (this repo, the shell) - **AGPL-3.0-only** ([LICENSE](./LICENSE) + [NOTICE](./NOTICE))
-- `mcp-saos`, `mcp-nsa`, `mcp-isap`, `mcp-krs`, `mcp-eu-sparql`, `mcp-eu-compliance` - **MIT**
+- `mcp-saos`, `mcp-nsa`, `mcp-isap`, `mcp-krs`, `mcp-eureka`, `mcp-eu-sparql`, `mcp-eu-compliance` - **MIT**
 
 A self-hosting firm can use, modify, and distribute Patron inside its
 organization with no extra obligations. A competitor that offers Patron
 as SaaS to third parties must open its modifications.
 
-Patron is a fork of [Mike](https://github.com/willchen96/mike) (AGPL-3.0,
-(c) 2025 Will Chen). Full attribution: [NOTICE](./NOTICE).
+Patron is a fork of [Mike](https://github.com/open-legal-products/mike) ((c) 2025 Will Chen and
+contributors), taken while Mike was AGPL-3.0. Mike moved to MIT on 2026-12-03; that does not change
+Patron's license. Full attribution: [NOTICE](./NOTICE).
 
 ---
 
@@ -310,7 +324,7 @@ Open `http://localhost:3000`.
 
 ## Troubleshooting
 
-**Sign-up confirmation email never arrives.** Confirmation emails are sent by Supabase Auth, not by Mike. For local development, the simplest fix is to disable email confirmation in **Supabase > Authentication > Providers > Email**. For production, configure custom SMTP in Supabase; the built-in mailer is heavily rate-limited and may be restricted on newer projects.
+**Sign-up confirmation email never arrives.** Confirmation emails are sent by Supabase Auth, not by Patron. For local development, the simplest fix is to disable email confirmation in **Supabase > Authentication > Providers > Email**. For production, configure custom SMTP in Supabase; the built-in mailer is heavily rate-limited and may be restricted on newer projects.
 
 **The model picker shows a missing-key warning.** Add a key for that provider in **Account > Models & API Keys**, or configure the provider key in `backend/.env` and restart the backend.
 

@@ -6,7 +6,7 @@ This is the [agents.md](https://agents.md) file (Linux Foundation / Agentic AI F
 
 ## Purpose
 
-Patron is a **local-first, self-hosted AI agent for a Polish law firm, designed around GDPR duties and professional secrecy**. A single-user desktop application (Electron) that keeps case files on the machine it runs on: local SQLite by default ([ADR-0053](./governance/adr/0053-sqlite-single-user-zero-cloud.md)) plus MCP connectors to Polish and EU law (7 Node connectors: SAOS, NSA, ISAP, KRS, EUR-Lex SPARQL, EU compliance, EUREKA; 13 Python ELI connectors for national law), an audit trail with a hash chain (record-keeping), bring-your-own-model (Gemini / Claude / local Ollama / OpenRouter). Server mode (Postgres + MinIO + Supabase) remains available as an alternative. A fork of [willchen96/mike](https://github.com/willchen96/mike) (AGPL-3.0) - Patron's shell inherits AGPL-3.0 as a derivative work; the MCP connectors are separate and MIT-licensed - see [ADR-0002](./governance/adr/0002-dual-license-agpl-shell-mit-connectors.md).
+Patron is a **local-first, self-hosted AI agent for a Polish law firm, designed around GDPR duties and professional secrecy**. A single-user desktop application (Electron) that keeps case files on the machine it runs on: local SQLite by default ([ADR-0053](./governance/adr/0053-sqlite-single-user-zero-cloud.md)) plus MCP connectors to Polish and EU law (7 Node connectors: SAOS, NSA, ISAP, KRS, EUR-Lex SPARQL, EU compliance, EUREKA; 13 Python ELI connectors for national law), an audit trail with a hash chain (record-keeping), bring-your-own-model (Gemini / Claude / local Ollama / OpenRouter). Server mode (Postgres + MinIO + Supabase) remains available as an alternative. A fork of [Mike](https://github.com/open-legal-products/mike), taken while Mike was AGPL-3.0; Patron's shell stays AGPL-3.0 as a derivative work; the MCP connectors are separate and MIT-licensed - see [ADR-0002](./governance/adr/0002-dual-license-agpl-shell-mit-connectors.md).
 
 ## MateMatic context (HARD CONSTRAINTS)
 
@@ -187,7 +187,7 @@ Each entry maps to a real bug we shipped and then fixed. The hash/ADR is the rec
 1. [README.md](./README.md) - description for humans
 2. [governance/CONSTITUTION.md](./governance/CONSTITUTION.md) - 9 principles, roles, audit (v1.8.0; v1.7.2 signed by law firms, v1.8.0 awaiting re-signature)
 3. [governance/IMPLEMENTATION_PLAYBOOK.md](./governance/IMPLEMENTATION_PLAYBOOK.md) - 6-8 week rollout, RACI
-4. [governance/adr/](./governance/adr/) - Architecture Decision Records (0001-0146)
+4. [governance/adr/](./governance/adr/) - Architecture Decision Records
 5. [THIRD_PARTY_INSPIRATIONS.md](./THIRD_PARTY_INSPIRATIONS.md) - what we cherry-picked and from where (Mike, Lavern, gbrain, isaacus/tabular-review, PII-Shield, earendil/pi, awesome-llm-apps)
 6. [CHANGELOG.md](./CHANGELOG.md), [SECURITY.md](./SECURITY.md), [CONTRIBUTING.md](./CONTRIBUTING.md)
 
