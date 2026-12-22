@@ -7,6 +7,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) +
 
 ## [Unreleased]
 
+### Governance
+
+- **Kopia ekstraktora powolan: opis zgodny ze stanem.** `backend/src/lib/citation-check/cytaty_pl.ts`
+  jest kopia publiczna z Repertorium: ten sam kod, bez komentarzy z historia decyzji, ktore
+  zostaja w domu. ADR-0157 i naglowek testu dryfu mowily "kopia 1:1"; teraz opisuja kopie
+  publiczna.
+
 ## [1.5.0] - 2026-12-11
 
 Nota dla kancelarii: [docs/NOTA_WYDANIA_2026-12.md](docs/NOTA_WYDANIA_2026-12.md).
@@ -181,7 +188,7 @@ Nota dla kancelarii: [docs/NOTA_WYDANIA_2026-12.md](docs/NOTA_WYDANIA_2026-12.md
   prywatne notatki pamieci agenta, sciezke profilu uzytkownika Windows, katalog sesji agenta,
   plus konkretne tokeny jako sha256 (`kitchen_term_hashes`). `allow_paths` tego detektora nie
   wycisza. W historii juz opublikowanej trafienia sa liczone jawnie i nie blokuja (jak
-  `denied_path`); nowy commit z taka trescia blokuje push i CI. Kontrola pozytywna: 11 testow
+  `denied_path`); nowy commit z taka trescia blokuje push i CI. Kontrola pozytywna: 13 testow
   w `publication_gate_selftest.py`.
 - **Testy i e2e mniej podatne na przeciazona maszyne.** `audit-verifier-assets.test.ts`
   uruchamial osobny interpreter Pythona na kazdy wariant (do 15 po kolei) - prowadnik laduje
